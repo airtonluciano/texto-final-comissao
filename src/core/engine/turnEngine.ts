@@ -132,6 +132,7 @@ export async function executeTurn(params: {
   const affectedReferences: AffectedReference[] = [];
   const referenceAdjustments: ReferenceAdjustmentRecord[] = [];
   const insertedNodeIds = new Set<string>();
+  const deletedNodeIds = new Set<string>();
   const renumberedLabels: string[] = [];
   const autoNotes: string[] = [];
 
@@ -443,6 +444,9 @@ export async function executeTurn(params: {
             'LC 95/1998, art. 12, III, "c": em bloco alterador de lei vigente, não suprima o número do dispositivo; substitua o texto mantendo a numeração seguida da indicação "(revogado)".',
         };
       }
+      for (const removed of flattenAst([target])) {
+        deletedNodeIds.add(removed.id);
+      }
       const refs = findAffectedReferences(astAfter, target);
       affectedReferences.push(...refs);
 
@@ -544,6 +548,10 @@ export async function executeTurn(params: {
     }
   }
 
+  const finalAffectedReferences = affectedReferences.filter(
+    (ref) => !deletedNodeIds.has(ref.sourceNodeId)
+  );
+
   const hashBefore = await sha256Hex(serializeAst(astBefore));
   const hashAfter = await sha256Hex(serializeAst(astAfter));
   const combinedNote = [note, ...autoNotes].filter(Boolean).join(' ') || undefined;
@@ -564,7 +572,7 @@ export async function executeTurn(params: {
       hashBefore,
       hashAfter,
       diffs,
-      affectedReferences,
+      affectedReferences: finalAffectedReferences,
       referenceAdjustments,
       timestamp: new Date().toISOString(),
       note: combinedNote,

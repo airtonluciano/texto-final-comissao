@@ -568,4 +568,215 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
     expect(report.certificate.externalWordsCount).toBe(0);
     expect(report.certificate.status).toBe('strict_verbatim');
   });
+
+  it('interpreta e executa no modo offline "Suprimam-se os arts. 3º e 4º ..., renumerando-se o artigo subsequente" (PL 1.799/2025)', async () => {
+    const pl1799 = `PROJETO DE LEI Nº 1.799, DE 2025
+
+Dispõe sobre medidas de incentivo à pesquisa científica regional.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º Esta Lei estabelece diretrizes de apoio à pesquisa científica.
+
+Art. 2º Os órgãos competentes observarão os prazos previstos no art. 5º desta Lei.
+
+Art. 3º Fica instituído o fundo setorial provisório de custeio.
+
+Art. 4º O regulamento disporá sobre a gestão do fundo de que trata o art. 3º desta Lei.
+
+Art. 5º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const emendaCasCe = {
+      id: 'emenda-cas-ce-1',
+      label: 'Emenda nº 1 - CAS/CE',
+      rawText: `Emenda nº 1 - CAS/CE
+Suprimam-se os arts. 3º e 4º do PL nº 1.799, de 2025, renumerando-se o artigo subsequente.`,
+    };
+
+    const ast = parseLegislativeText(pl1799);
+    const interp = interpretAmendmentDeterministic(emendaCasCe.rawText, ast);
+    expect(interp.requiresManualReview).toBe(false);
+    expect(interp.operations.map((o) => o.type)).toEqual([
+      'delete_node',
+      'delete_node',
+      'renumber_siblings',
+    ]);
+
+    const res = await executeTurn({
+      turnNumber: 1,
+      amendment: emendaCasCe,
+      currentAst: ast,
+      operations: interp.operations,
+      interpreterMode: 'deterministic',
+    });
+
+    expect(res.ok).toBe(true);
+    const snap = res.snapshot!;
+    const finalText = serializeAst(snap.astAfter);
+
+    expect(finalText).not.toContain('fundo setorial provisório');
+    expect(finalText).not.toContain('gestão do fundo');
+    expect(finalText).toContain('Art. 3º Esta Lei entra em vigor na data de sua publicação.');
+
+    // Remissão originada no Art. 4º (também excluído no mesmo turno) não deve poluir os alertas,
+    // mantendo apenas a remissão remanescente no Art. 2º ao antigo art. 5º renumerado para art. 3º.
+    expect(snap.affectedReferences.some((r) => r.referencedKey === 'art.3')).toBe(false);
+    expect(
+      snap.affectedReferences.some(
+        (r) =>
+          r.reason === 'renumbered' &&
+          r.referencedKey === 'art.5' &&
+          r.suggestedText === 'art. 3º'
+      )
+    ).toBe(true);
+
+    const report = await generateQualityReport({
+      initialText: pl1799,
+      finalAst: snap.astAfter,
+      turns: [snap],
+      allowedRenumberedLabels: res.renumberedLabels,
+    });
+    expect(
+      report.findings.some((f) => f.ruleId === 'LC95-ART10-SEQ-ARTIGO' && f.severity === 'ok')
+    ).toBe(true);
+    expect(
+      report.findings.some((f) => f.ruleId === 'LC95-ART10-SEQ-ARTIGO' && f.severity !== 'ok')
+    ).toBe(false);
+    expect(report.certificate.passed).toBe(true);
+    expect(report.certificate.externalWordsCount).toBe(0);
+  });
+
+  it('interpreta no modo offline intervalos, parágrafos/incisos/alíneas no plural, justificação anexa e aborta se faltar alvo', async () => {
+    const bill = `PROJETO DE LEI Nº 1.799, DE 2025
+
+Dispõe sobre normas procedimentais.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º O processo observará:
+I – transparência;
+II – celeridade;
+III – eficiência, compreendendo:
+a) registro digital;
+b) intimação eletrônica;
+c) arquivamento público.
+§ 1º Primeiro parágrafo.
+§ 2º Segundo parágrafo.
+§ 3º Terceiro parágrafo.
+
+Art. 2º Segunda regra.
+
+Art. 3º Terceira regra.
+
+Art. 4º Quarta regra.
+
+Art. 5º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const ast = parseLegislativeText(bill);
+
+    // 1) Intervalo de artigos com renumeração ("arts. 2º a 4º")
+    const rangeInterp = interpretAmendmentDeterministic(
+      'Suprimam-se os arts. 2º a 4º do PL nº 1.799, de 2025, renumerando-se os demais.',
+      ast
+    );
+    expect(rangeInterp.requiresManualReview).toBe(false);
+    expect(rangeInterp.operations.map((o) => o.type)).toEqual([
+      'delete_node',
+      'delete_node',
+      'delete_node',
+      'renumber_siblings',
+    ]);
+    const rangeExec = await executeTurn({
+      turnNumber: 1,
+      amendment: {
+        id: 'e-range',
+        label: 'Intervalo',
+        rawText: 'Suprimam-se os arts. 2º a 4º do PL nº 1.799, de 2025, renumerando-se os demais.',
+      },
+      currentAst: ast,
+      operations: rangeInterp.operations,
+      interpreterMode: 'deterministic',
+    });
+    expect(rangeExec.ok).toBe(true);
+    expect(serializeAst(rangeExec.snapshot!.astAfter)).toContain(
+      'Art. 2º Esta Lei entra em vigor na data de sua publicação.'
+    );
+
+    // 2) Parágrafos no plural convertendo § 3º remanescente em Parágrafo único.
+    const parInterp = interpretAmendmentDeterministic(
+      'Suprimam-se os §§ 1º e 2º do art. 1º, renumerando-se o § 3º como parágrafo único.',
+      ast
+    );
+    expect(parInterp.requiresManualReview).toBe(false);
+    expect(parInterp.operations.map((o) => o.type)).toEqual([
+      'delete_node',
+      'delete_node',
+      'renumber_siblings',
+    ]);
+    const parExec = await executeTurn({
+      turnNumber: 1,
+      amendment: {
+        id: 'e-par',
+        label: 'Parágrafos',
+        rawText: 'Suprimam-se os §§ 1º e 2º do art. 1º, renumerando-se o § 3º como parágrafo único.',
+      },
+      currentAst: ast,
+      operations: parInterp.operations,
+      interpreterMode: 'deterministic',
+    });
+    expect(parExec.ok).toBe(true);
+    expect(serializeAst(parExec.snapshot!.astAfter)).toContain('Parágrafo único. Terceiro parágrafo.');
+
+    // 3) Incisos no plural com renumeração do inciso III -> I
+    const incInterp = interpretAmendmentDeterministic(
+      'Suprimam-se os incisos I e II do art. 1º, renumerando-se o inciso subsequente.',
+      ast
+    );
+    expect(incInterp.requiresManualReview).toBe(false);
+    expect(incInterp.operations.map((o) => o.type)).toEqual([
+      'delete_node',
+      'delete_node',
+      'renumber_siblings',
+    ]);
+    const incExec = await executeTurn({
+      turnNumber: 1,
+      amendment: {
+        id: 'e-inc',
+        label: 'Incisos',
+        rawText: 'Suprimam-se os incisos I e II do art. 1º, renumerando-se o inciso subsequente.',
+      },
+      currentAst: ast,
+      operations: incInterp.operations,
+      interpreterMode: 'deterministic',
+    });
+    expect(incExec.ok).toBe(true);
+    expect(serializeAst(incExec.snapshot!.astAfter)).toContain('I – eficiência, compreendendo:');
+
+    // 4) Alíneas no plural ("a" e "b" do inciso III do art. 1º)
+    const aliInterp = interpretAmendmentDeterministic(
+      'Suprimam-se as alíneas "a" e "b" do inciso III do art. 1º.',
+      ast
+    );
+    expect(aliInterp.requiresManualReview).toBe(false);
+    expect(aliInterp.operations.map((o) => o.targetDescription)).toEqual(['a)', 'b)']);
+
+    // 5) Referências repetidas + JUSTIFICAÇÃO: anexa não quebra a supressão
+    const withJustInterp = interpretAmendmentDeterministic(
+      `Suprimam-se o art. 3º e o art. 4º.\n\nJUSTIFICAÇÃO:\nO art. 2º e o art. 5º permanecem íntegros.`,
+      ast
+    );
+    expect(withJustInterp.requiresManualReview).toBe(false);
+    expect(withJustInterp.operations.map((o) => o.targetDescription)).toEqual([
+      'Art. 3º',
+      'Art. 4º',
+    ]);
+
+    // 6) Alvo parcialmente inexistente -> não gera supressão parcial
+    const partialMissing = interpretAmendmentDeterministic(
+      'Suprimam-se os arts. 3º e 99º do PL nº 1.799, de 2025.',
+      ast
+    );
+    expect(partialMissing.requiresManualReview).toBe(true);
+    expect(partialMissing.operations).toHaveLength(0);
+  });
 });
