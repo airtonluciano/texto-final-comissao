@@ -60,6 +60,7 @@ export const TurnWorkbench: React.FC<Props> = ({
     'deterministic'
   );
   const [explanation, setExplanation] = useState<string>('');
+  const [interpreterStatus, setInterpreterStatus] = useState<'ok' | 'warn'>('ok');
   const [previewSnapshot, setPreviewSnapshot] = useState<TurnSnapshot | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [llmLoading, setLlmLoading] = useState(false);
@@ -78,12 +79,15 @@ export const TurnWorkbench: React.FC<Props> = ({
       setPreviewSnapshot(null);
       setPreviewError(null);
       setExplanation('');
+      setInterpreterStatus('ok');
       return;
     }
     const res = interpretAmendmentDeterministic(activeAmendment.rawText, currentAst);
+    const recognized = res.operations.length > 0;
     setProposedOps(res.operations);
-    setInterpreterMode(res.operations.length > 0 ? 'deterministic' : 'manual');
+    setInterpreterMode(recognized ? 'deterministic' : 'manual');
     setExplanation(res.explanation);
+    setInterpreterStatus(recognized ? 'ok' : 'warn');
     setPreviewError(null);
     setManualTargetId(flatNodes[0]?.id ?? '');
     setManualNewText('');
@@ -139,9 +143,11 @@ export const TurnWorkbench: React.FC<Props> = ({
         llmConfig,
         apiKey
       );
+      const recognized = res.operations.length > 0;
       setProposedOps(res.operations);
       setInterpreterMode('llm_byok');
       setExplanation(res.explanation);
+      setInterpreterStatus(recognized ? 'ok' : 'warn');
     } catch (err) {
       setPreviewError(err instanceof Error ? err.message : 'Erro ao consultar LLM BYOK.');
     } finally {
@@ -320,8 +326,15 @@ export const TurnWorkbench: React.FC<Props> = ({
             </div>
 
             {explanation && (
-              <div className="alert alert-ok" style={{ marginBottom: '0.75rem' }}>
-                <Cpu size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <div
+                className={`alert ${interpreterStatus === 'warn' ? 'alert-warn' : 'alert-ok'}`}
+                style={{ marginBottom: '0.75rem' }}
+              >
+                {interpreterStatus === 'warn' ? (
+                  <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                ) : (
+                  <Cpu size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                )}
                 <div>
                   <strong>Interpretador ({interpreterMode}):</strong> {explanation}
                 </div>
