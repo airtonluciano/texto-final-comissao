@@ -4,13 +4,14 @@ import {
   ArrowRight,
   ArrowUp,
   BookOpen,
+  CheckCircle2,
   FileUp,
   FolderOpen,
   Plus,
   Trash2,
 } from 'lucide-react';
 import { AmendmentInput } from '../core/ast/types';
-import { readTextOrDocxFile } from '../io/docxImport';
+import { readTextOrDocxFile, stripNonSubstantiveBillTail } from '../io/docxImport';
 
 interface Props {
   title: string;
@@ -36,6 +37,7 @@ export const IntakeView: React.FC<Props> = ({
   const [newAmendLabel, setNewAmendLabel] = useState('');
   const [newAmendText, setNewAmendText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
+  const [importNotice, setImportNotice] = useState<string | null>(null);
 
   const initialFileRef = useRef<HTMLInputElement>(null);
   const amendFileRef = useRef<HTMLInputElement>(null);
@@ -45,9 +47,16 @@ export const IntakeView: React.FC<Props> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setImportError(null);
+    setImportNotice(null);
     try {
       const content = await readTextOrDocxFile(file);
-      onChangeInitialText(content);
+      const cleaned = stripNonSubstantiveBillTail(content);
+      onChangeInitialText(cleaned.text);
+      if (cleaned.discardedHeading) {
+        setImportNotice(
+          `Trecho não substantivo descartado na importação a partir de "${cleaned.discardedHeading}" (${cleaned.discardedLinesCount} linha(s) removida(s)).`
+        );
+      }
       if (!title.trim()) {
         onChangeTitle(file.name.replace(/\.(docx|txt|md)$/i, ''));
       }
@@ -173,11 +182,20 @@ export const IntakeView: React.FC<Props> = ({
               />
             </div>
           </div>
+          {importNotice && (
+            <div className="alert alert-ok" style={{ marginBottom: '0.65rem' }}>
+              <CheckCircle2 size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <div>{importNotice}</div>
+            </div>
+          )}
           <textarea
             className="mono"
             rows={20}
             value={initialText}
-            onChange={(e) => onChangeInitialText(e.target.value)}
+            onChange={(e) => {
+              if (!e.target.value.trim()) setImportNotice(null);
+              onChangeInitialText(e.target.value);
+            }}
             placeholder="Cole aqui o texto integral inicial da proposição legislativa (epígrafe, ementa, preâmbulo, artigos, cláusula de vigência...)"
           />
           <div className="help-text">

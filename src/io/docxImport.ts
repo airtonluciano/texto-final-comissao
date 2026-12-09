@@ -197,3 +197,76 @@ export async function readTextOrDocxFile(file: File): Promise<string> {
 
   throw new Error('Formato não suportado. Utilize arquivos .txt ou .docx.');
 }
+
+export interface BillImportCleanupResult {
+  text: string;
+  discardedHeading?: string;
+  discardedLinesCount: number;
+}
+
+const ISOLATED_TAIL_HEADING_REGEX =
+  /^[-–—*\s]*(?:JUSTIFICA[ÇC][ÃA]O|JUSTIFICATIVA|EXPOSI[ÇC][ÃA]O\s+DE\s+MOTIVOS|LEGISLA[ÇC][ÃA]O\s+CITADA)\s*:?[-–—*\s]*$/i;
+
+const INLINE_TAIL_HEADING_REGEX =
+  /^(?:JUSTIFICA[ÇC][ÃA]O|JUSTIFICATIVA|EXPOSI[ÇC][ÃA]O\s+DE\s+MOTIVOS)\s*:\s+\S+/i;
+
+const ARTICLE_LINE_START_REGEX = /^(?:["“']\s*)?Art\.?\s*\d+/i;
+
+/**
+ * Remove a seção de JUSTIFICAÇÃO (e equivalentes como Justificativa, Exposição de Motivos,
+ * Legislação Citada) e todo conteúdo subsequente ao importar o texto inicial da proposição.
+ */
+export function stripNonSubstantiveBillTail(rawText: string): BillImportCleanupResult {
+  const normalized = rawText.replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+
+  let hasSeenContent = false;
+  let hasSeenArticle = false;
+  let cutIndex = -1;
+
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (!t) continue;
+
+    const startsWithQuote = /^["“']/.test(t);
+    if (hasSeenContent && !startsWithQuote) {
+      if (
+        ISOLATED_TAIL_HEADING_REGEX.test(t) ||
+        (hasSeenArticle && INLINE_TAIL_HEADING_REGEX.test(t))
+      ) {
+        cutIndex = i;
+        break;
+      }
+    }
+
+    hasSeenContent = true;
+    if (ARTICLE_LINE_START_REGEX.test(t)) {
+      hasSeenArticle = true;
+    }
+  }
+
+  if (cutIndex === -1) {
+    return {
+      text: normalized.trim(),
+      discardedLinesCount: 0,
+    };
+  }
+
+  const kept = lines.slice(0, cutIndex).join('\n').trimEnd();
+  const discardedLinesCount = lines
+    .slice(cutIndex)
+    .filter((l) => l.trim().length > 0).length;
+  const headingLine = lines[cutIndex].trim();
+  const headingMatch = headingLine.match(
+    /(JUSTIFICA[ÇC][ÃA]O|JUSTIFICATIVA|EXPOSI[ÇC][ÃA]O\s+DE\s+MOTIVOS|LEGISLA[ÇC][ÃA]O\s+CITADA)/i
+  );
+  const discardedHeading = headingMatch
+    ? headingMatch[1]
+    : headingLine.replace(/^[-–—*\s]+|[:\-–—*\s]+$/g, '');
+
+  return {
+    text: kept,
+    discardedHeading,
+    discardedLinesCount,
+  };
+}

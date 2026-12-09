@@ -1,7 +1,10 @@
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import { parseLegislativeText } from '../src/core/ast/parser';
-import { extractTextFromDocxXml } from '../src/io/docxImport';
+import {
+  extractTextFromDocxXml,
+  stripNonSubstantiveBillTail,
+} from '../src/io/docxImport';
 import { exportAstToDocxBlob } from '../src/io/docxExport';
 
 describe('Importação e Exportação DOCX', () => {
@@ -76,5 +79,93 @@ Art. 1º Esta Lei entra em vigor na data de sua publicação.`;
     expect(stylesXml).toContain('Arial');
     expect(documentXml).not.toContain('Calibri');
     expect(stylesXml).not.toContain('Calibri');
+  });
+
+  it('descarta JUSTIFICAÇÃO e tudo após na importação do texto inicial mantendo texto substantivo íntegro', () => {
+    const fullBill = `PROJETO DE LEI Nº 1.799, DE 2025
+
+Institui diretrizes gerais.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º Ficam estabelecidas diretrizes gerais.
+
+Art. 2º Esta Lei entra em vigor na data de sua publicação.
+
+JUSTIFICAÇÃO
+
+O presente projeto visa atender demanda antiga da sociedade.
+Sala das Sessões, em 10 de maio de 2025.
+Deputado Fulano de Tal
+
+LEGISLAÇÃO CITADA
+Lei nº 9.999, de 2000`;
+
+    const res = stripNonSubstantiveBillTail(fullBill);
+    expect(res.discardedHeading).toBe('JUSTIFICAÇÃO');
+    expect(res.discardedLinesCount).toBe(6);
+    expect(res.text).toBe(`PROJETO DE LEI Nº 1.799, DE 2025
+
+Institui diretrizes gerais.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º Ficam estabelecidas diretrizes gerais.
+
+Art. 2º Esta Lei entra em vigor na data de sua publicação.`);
+  });
+
+  it('reconhece variantes Justificativa:, EXPOSIÇÃO DE MOTIVOS, LEGISLAÇÃO CITADA e cabeçalho inline após artigos', () => {
+    const withExposicao = `PROJETO DE LEI Nº 10, DE 2026
+
+Ementa.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º Regra única.
+
+EXPOSIÇÃO DE MOTIVOS
+Texto explicativo.`;
+    expect(stripNonSubstantiveBillTail(withExposicao).discardedHeading).toBe(
+      'EXPOSIÇÃO DE MOTIVOS'
+    );
+    expect(stripNonSubstantiveBillTail(withExposicao).text).not.toContain('Texto explicativo');
+
+    const withLegCitada = `PROJETO DE LEI Nº 10, DE 2026
+
+Art. 1º Regra única.
+
+LEGISLAÇÃO CITADA
+Art. 5º da Constituição Federal.`;
+    expect(stripNonSubstantiveBillTail(withLegCitada).discardedHeading).toBe(
+      'LEGISLAÇÃO CITADA'
+    );
+    expect(stripNonSubstantiveBillTail(withLegCitada).text).not.toContain('Constituição Federal');
+
+    const withInlineJust = `PROJETO DE LEI Nº 10, DE 2026
+
+Art. 1º Regra única.
+
+Justificativa: O presente projeto dispõe sobre medidas urgentes.`;
+    const inlineRes = stripNonSubstantiveBillTail(withInlineJust);
+    expect(inlineRes.discardedHeading).toBe('Justificativa');
+    expect(inlineRes.text).toBe('PROJETO DE LEI Nº 10, DE 2026\n\nArt. 1º Regra única.');
+  });
+
+  it('preserva integralmente artigo que menciona "justificação" no meio do texto', () => {
+    const billWithWordInArticle = `PROJETO DE LEI Nº 10, DE 2026
+
+Dispõe sobre processo administrativo.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º O requerimento será instruído com justificação técnica e documentos.
+
+Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const res = stripNonSubstantiveBillTail(billWithWordInArticle);
+    expect(res.discardedHeading).toBeUndefined();
+    expect(res.discardedLinesCount).toBe(0);
+    expect(res.text).toBe(billWithWordInArticle);
   });
 });
