@@ -1,13 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Download,
   FileCheck2,
   FileInput,
   FilePlus2,
   KeyRound,
   Layers,
   Scale,
-  Trash2,
-  Wifi,
   WifiOff,
 } from 'lucide-react';
 import {
@@ -27,13 +26,29 @@ import {
 } from './core/ast/parser';
 import { generateQualityReport } from './core/auditor/lc95Auditor';
 import { clearSessionOffline, loadSessionOffline, saveSessionOffline } from './io/storage';
-import { DemoCase } from './data/demoSamples';
 import { IntakeView } from './components/IntakeView';
 import { TurnWorkbench } from './components/TurnWorkbench';
 import { QualityReportView } from './components/QualityReportView';
 import { LlmSettingsModal } from './components/LlmSettingsModal';
 
 type AppStep = 'intake' | 'turns' | 'report';
+
+interface BeforeInstallPromptEvent extends Event {
+  readonly platforms: string[];
+  readonly userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+  prompt(): Promise<void>;
+}
+
+function detectIsStandalone(): boolean {
+  if (typeof window === 'undefined') return false;
+  const nav = window.navigator as Navigator & { standalone?: boolean };
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.matchMedia('(display-mode: window-controls-overlay)').matches ||
+    nav.standalone === true ||
+    document.referrer.startsWith('android-app://')
+  );
+}
 
 const DEFAULT_LLM_CONFIG: LlmConfig = {
   enabled: false,
@@ -58,6 +73,9 @@ export const App: React.FC = () => {
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
+  const [isAppInstalled, setIsAppInstalled] = useState<boolean>(detectIsStandalone);
+  const [installPromptEvent, setInstallPromptEvent] =
+    useState<BeforeInstallPromptEvent | null>(null);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -69,6 +87,44 @@ export const App: React.FC = () => {
       window.removeEventListener('offline', onOffline);
     };
   }, []);
+
+  useEffect(() => {
+    const onBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallPromptEvent(e as BeforeInstallPromptEvent);
+    };
+    const onAppInstalled = () => {
+      setIsAppInstalled(true);
+      setInstallPromptEvent(null);
+    };
+    const standaloneQuery = window.matchMedia('(display-mode: standalone)');
+    const onDisplayModeChange = (e: MediaQueryListEvent) => {
+      if (e.matches) {
+        setIsAppInstalled(true);
+        setInstallPromptEvent(null);
+      }
+    };
+
+    window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+    window.addEventListener('appinstalled', onAppInstalled);
+    standaloneQuery.addEventListener('change', onDisplayModeChange);
+
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', onAppInstalled);
+      standaloneQuery.removeEventListener('change', onDisplayModeChange);
+    };
+  }, []);
+
+  const handleInstallApp = async () => {
+    if (!installPromptEvent) return;
+    await installPromptEvent.prompt();
+    const choice = await installPromptEvent.userChoice;
+    if (choice.outcome === 'accepted') {
+      setIsAppInstalled(true);
+    }
+    setInstallPromptEvent(null);
+  };
 
   // Restaura última sessão salva offline no IndexedDB (sem chaves de API)
   useEffect(() => {
@@ -115,15 +171,6 @@ export const App: React.FC = () => {
       cancelled = true;
     };
   }, [step, session, allowedRenumberedLabels]);
-
-  const handleLoadDemo = (demo: DemoCase) => {
-    setTitle(demo.name);
-    setInitialText(demo.initialText);
-    setAmendments(demo.amendments);
-    setSession(null);
-    setReport(null);
-    setAllowedRenumberedLabels([]);
-  };
 
   const handleStartConsolidation = () => {
     resetParserIdCounter();
@@ -301,85 +348,89 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <Scale size={26} />
-          <div>
-            <h1>Consolidador Legislativo — LC nº 95/1998</h1>
-            <small>Consolidação em turnos com Trava Verbatim · 100% Offline-First</small>
+      <div className="app-header-sticky">
+        <header className="topbar">
+          <div className="brand">
+            <Scale size={26} />
+            <div>
+              <h1>Construtor de Texto Final</h1>
+              <small>Criação da minuta do texto final para as comissões</small>
+            </div>
           </div>
-        </div>
 
-        <div className="topbar-actions">
-          <span className={`pill ${isOnline ? 'ok' : 'warn'}`}>
-            {isOnline ? <Wifi size={13} /> : <WifiOff size={13} />}
-            {isOnline ? 'PWA Pronta (Offline-First)' : 'Modo Offline Ativo'}
-          </span>
-
-          {llmConfig.enabled && apiKeyInMemory ? (
-            <>
-              <span className="pill ok">
-                <KeyRound size={13} /> BYOK: {llmConfig.model} (RAM)
+          <div className="topbar-actions">
+            {!isOnline && (
+              <span className="pill warn">
+                <WifiOff size={13} /> Modo Offline Ativo
               </span>
+            )}
+
+            {!isAppInstalled && installPromptEvent && (
               <button
                 type="button"
                 className="btn btn-ghost-light btn-sm"
-                onClick={handleClearApiKey}
-                title="Apagar API Key da memória imediatamente"
+                onClick={handleInstallApp}
+                title="Instalar o Construtor de Texto Final como aplicativo"
               >
-                <Trash2 size={13} /> Limpar chave
+                <Download size={14} /> Clique para instalar como app
               </button>
-            </>
-          ) : (
-            <span className="pill">Motor 100% Determinístico</span>
-          )}
+            )}
+
+            {llmConfig.enabled && apiKeyInMemory ? (
+              <span className="pill ok">
+                <KeyRound size={13} /> BYOK: {llmConfig.model} (RAM)
+              </span>
+            ) : (
+              <span className="pill">Motor 100% Determinístico</span>
+            )}
+
+            <button
+              type="button"
+              className="btn btn-ghost-light btn-sm"
+              onClick={() => setShowLlmModal(true)}
+            >
+              <KeyRound size={14} /> Configurar LLM (BYOK)
+            </button>
+          </div>
+        </header>
+
+        <nav className="stepper" aria-label="Etapas da Consolidação">
+          <button
+            type="button"
+            className={`step-btn ${step === 'intake' ? 'active' : ''}`}
+            onClick={() => setStep('intake')}
+          >
+            <FileInput size={15} /> 1. Texto Inicial &amp; Emendas
+          </button>
+          <button
+            type="button"
+            className={`step-btn ${step === 'turns' ? 'active' : ''}`}
+            disabled={!session}
+            onClick={() => setStep('turns')}
+          >
+            <Layers size={15} /> 2. Mesa de Turnos{' '}
+            {session ? `(${session.turns.length}/${session.amendments.length})` : ''}
+          </button>
+          <button
+            type="button"
+            className={`step-btn ${step === 'report' ? 'active' : ''}`}
+            disabled={!session}
+            onClick={() => setStep('report')}
+          >
+            <FileCheck2 size={15} /> 3. Texto Final &amp; Qualidade
+          </button>
 
           <button
             type="button"
-            className="btn btn-ghost-light btn-sm"
-            onClick={() => setShowLlmModal(true)}
+            className="btn btn-sm"
+            style={{ marginLeft: 'auto' }}
+            onClick={handleNewProject}
+            title="Limpar proposição e emendas atuais para iniciar um novo projeto"
           >
-            <KeyRound size={14} /> Configurar LLM (BYOK)
+            <FilePlus2 size={14} /> Novo Projeto
           </button>
-        </div>
-      </header>
-
-      <nav className="stepper" aria-label="Etapas da Consolidação">
-        <button
-          type="button"
-          className={`step-btn ${step === 'intake' ? 'active' : ''}`}
-          onClick={() => setStep('intake')}
-        >
-          <FileInput size={15} /> 1. Texto Inicial &amp; Emendas
-        </button>
-        <button
-          type="button"
-          className={`step-btn ${step === 'turns' ? 'active' : ''}`}
-          disabled={!session}
-          onClick={() => setStep('turns')}
-        >
-          <Layers size={15} /> 2. Mesa de Turnos{' '}
-          {session ? `(${session.turns.length}/${session.amendments.length})` : ''}
-        </button>
-        <button
-          type="button"
-          className={`step-btn ${step === 'report' ? 'active' : ''}`}
-          disabled={!session}
-          onClick={() => setStep('report')}
-        >
-          <FileCheck2 size={15} /> 3. Texto Final &amp; Qualidade LC 95/98
-        </button>
-
-        <button
-          type="button"
-          className="btn btn-sm"
-          style={{ marginLeft: 'auto' }}
-          onClick={handleNewProject}
-          title="Limpar proposição e emendas atuais para iniciar um novo projeto"
-        >
-          <FilePlus2 size={14} /> Novo Projeto
-        </button>
-      </nav>
+        </nav>
+      </div>
 
       <main className="main-content">
         {step === 'intake' && (
@@ -390,7 +441,6 @@ export const App: React.FC = () => {
             onChangeTitle={setTitle}
             onChangeInitialText={setInitialText}
             onChangeAmendments={setAmendments}
-            onLoadDemo={handleLoadDemo}
             onImportSessionJson={handleImportSessionJson}
             onStartConsolidation={handleStartConsolidation}
           />

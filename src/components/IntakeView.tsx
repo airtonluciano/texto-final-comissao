@@ -11,7 +11,6 @@ import {
 } from 'lucide-react';
 import { AmendmentInput } from '../core/ast/types';
 import { readTextOrDocxFile } from '../io/docxImport';
-import { DEMO_CASES, DemoCase } from '../data/demoSamples';
 
 interface Props {
   title: string;
@@ -20,7 +19,6 @@ interface Props {
   onChangeTitle: (title: string) => void;
   onChangeInitialText: (text: string) => void;
   onChangeAmendments: (amendments: AmendmentInput[]) => void;
-  onLoadDemo: (demo: DemoCase) => void;
   onImportSessionJson: (file: File) => void;
   onStartConsolidation: () => void;
 }
@@ -32,7 +30,6 @@ export const IntakeView: React.FC<Props> = ({
   onChangeTitle,
   onChangeInitialText,
   onChangeAmendments,
-  onLoadDemo,
   onImportSessionJson,
   onStartConsolidation,
 }) => {
@@ -117,20 +114,9 @@ export const IntakeView: React.FC<Props> = ({
       <div className="card" style={{ marginBottom: '1.1rem' }}>
         <div className="card-header">
           <h2>
-            <BookOpen size={18} /> Iniciar Consolidação ou Carregar Exemplo
+            <BookOpen size={18} /> Iniciar Consolidação
           </h2>
           <div className="row-gap">
-            {DEMO_CASES.map((demo) => (
-              <button
-                key={demo.id}
-                type="button"
-                className="btn btn-sm"
-                onClick={() => onLoadDemo(demo)}
-                title={demo.description}
-              >
-                Carregar: {demo.name}
-              </button>
-            ))}
             <button
               type="button"
               className="btn btn-sm"

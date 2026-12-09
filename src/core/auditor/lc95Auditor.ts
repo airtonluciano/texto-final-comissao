@@ -233,7 +233,7 @@ export async function generateQualityReport(params: {
       layer: 'verbatim_integrity',
       severity: 'ok',
       lc95Reference: 'Integridade Verbatim',
-      message: `Certificado Verbatim aprovado: 0 palavras externas entre os ${certificate.totalWordsFinal} termos do texto final (com ${mechCount} ajuste(s) formal(is) de técnica legislativa LC 95/98 aprovado(s)).`,
+      message: `Certificado Verbatim aprovado: 0 palavras externas entre os ${certificate.totalWordsFinal} termos do texto final (com ${mechCount} ajuste(s) formal(is) de técnica legislativa aprovado(s)).`,
     };
   } else {
     verbatimFinding = {

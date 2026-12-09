@@ -35,6 +35,13 @@ body {
   flex-direction: column;
 }
 
+.app-header-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+}
+
 .topbar {
   background: var(--primary);
   color: #ffffff;
@@ -44,7 +51,6 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
 }
 
 .brand {
@@ -508,6 +514,7 @@ select:focus {
 }
 
 @media print {
+  .app-header-sticky,
   .topbar,
   .stepper,
   .no-print {

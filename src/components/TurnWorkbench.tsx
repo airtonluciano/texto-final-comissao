@@ -279,7 +279,7 @@ export const TurnWorkbench: React.FC<Props> = ({
               </div>
             </div>
             <button type="button" className="btn btn-accent" onClick={onFinishToReport}>
-              Ver Texto Final e Relatório de Qualidade LC 95/98 <ArrowRight size={16} />
+              Ver Texto Final e Relatório de Qualidade <ArrowRight size={16} />
             </button>
           </div>
         ) : (

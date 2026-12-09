@@ -8,22 +8,42 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icons/icon.svg'],
+      includeAssets: ['icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'],
       manifest: {
-        name: 'Consolidador Legislativo LC 95/98',
-        short_name: 'Consolidador LC95',
+        name: 'Construtor de Texto Final',
+        short_name: 'Texto Final',
         description:
-          'Consolidador determinístico de textos finais para proposições legislativas conforme a Lei Complementar nº 95/1998. 100% offline-first com Trava Verbatim.',
+          'Criação da minuta do texto final para as comissões. 100% offline-first com Trava Verbatim.',
         theme_color: '#14263c',
         background_color: '#f6f7f9',
         display: 'standalone',
+        start_url: './',
+        scope: './',
         lang: 'pt-BR',
         icons: [
+          {
+            src: 'icons/icon-192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: 'icons/icon-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: 'icons/icon-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
           {
             src: 'icons/icon.svg',
             sizes: 'any',
             type: 'image/svg+xml',
-            purpose: 'any maskable',
+            purpose: 'any',
           },
         ],
       },

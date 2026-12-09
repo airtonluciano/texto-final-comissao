@@ -198,7 +198,7 @@ export const QualityReportView: React.FC<Props> = ({
     report?.certificate.status === 'strict_verbatim'
       ? 'Selo Verbatim Estrito (0 palavras externas)'
       : report?.certificate.status === 'verbatim_with_mechanical_fixes'
-        ? 'Selo Verbatim com Ajustes Formais LC 95/98 (0 palavras externas)'
+        ? 'Selo Verbatim com Ajustes Formais (0 palavras externas)'
         : report?.certificate.status === 'manual_final_revision'
           ? 'Base Verbatim Pós-Turnos (0 externas) + Edição Manual de Redação Final Auditada'
           : 'VIOLAÇÃO VERBATIM DETECTADA';
@@ -211,7 +211,7 @@ export const QualityReportView: React.FC<Props> = ({
 
   return (
     <div className="grid-2">
-      {/* Versão dedicada para impressão / PDF limpa apenas do Texto Final (LC 95/1998) */}
+      {/* Versão dedicada para impressão / PDF limpa apenas do Texto Final */}
       <div className="print-final-text-doc" aria-hidden="true">
         {flatFinalNodes.map((node) => (
           <p key={`print-${node.id}`} className={getPrintNodeClass(node)}>
@@ -231,7 +231,7 @@ export const QualityReportView: React.FC<Props> = ({
               <Copy size={14} /> {copied ? 'Copiado!' : 'Copiar Texto'}
             </button>
             <button type="button" className="btn btn-primary btn-sm" onClick={handleExportDocx}>
-              <Download size={14} /> .docx (LC 95/98)
+              <Download size={14} /> .docx
             </button>
             <button type="button" className="btn btn-sm" onClick={handleExportTxt}>
               <Download size={14} /> .txt
@@ -254,7 +254,7 @@ export const QualityReportView: React.FC<Props> = ({
           <>
             <div className="print-report-header">
               <h2 style={{ margin: '0 0 0.25rem 0' }}>
-                Relatório de Qualidade Formal e Integridade Verbatim (LC nº 95/1998)
+                Relatório de Qualidade Formal e Integridade Verbatim
               </h2>
               <div style={{ fontSize: '0.88rem', color: '#475569' }}>
                 <strong>Proposição:</strong> {session.title || 'Proposição Legislativa'} ·{' '}
@@ -266,7 +266,7 @@ export const QualityReportView: React.FC<Props> = ({
             <div className="card" style={{ marginBottom: '1rem' }}>
               <div className="card-header">
                 <h2>
-                  <ShieldCheck size={18} /> Registro de Qualidade Formal (LC nº 95/1998)
+                  <ShieldCheck size={18} /> Registro de Qualidade Formal
                 </h2>
                 <button
                   type="button"
@@ -444,7 +444,7 @@ export const QualityReportView: React.FC<Props> = ({
                   style={{ width: 'auto', flex: 1 }}
                 >
                   <option value="all">Todas as camadas</option>
-                  <option value="structural_lc95">Camada 1: Estrutura LC 95/98 (Arts. 3º–10º e 12º)</option>
+                  <option value="structural_lc95">Camada 1: Estrutura Formal (Arts. 3º–10º e 12º)</option>
                   <option value="drafting_art11">Camada 2: Remissões e Redação (Art. 11)</option>
                   <option value="verbatim_integrity">Camada 3: Integridade Verbatim</option>
                 </select>
