@@ -127,7 +127,7 @@ function expandAlineaList(expr: string): string[] {
 }
 
 const SEGMENT_SPLIT_REGEX =
-  /\s*(?:,\s*\be\b|\be\b)\s*(?=(?:(?:o|a|os|as|no|na|nos|nas|ao|à|aos|às)\s+)?(?:arts?\.?\s*\d|artigos?\s*\d|§§?\s*\d|par[áa]grafos?\s+(?:\d|[úu]nico)|incisos?\s+[IVXLCDM]|al[íi]neas?\s+["“']?[a-z]|ementa\b|ep[íi]grafe\b))|\s*,\s*(?=(?:(?:o|a|os|as|no|na|nos|nas|ao|à|aos|às)\s+)(?:arts?\.?\s*\d|artigos?\s*\d|§§?\s*\d|par[áa]grafos?\s+(?:\d|[úu]nico)|incisos?\s+[IVXLCDM]|al[íi]neas?\s+["“']?[a-z]|ementa\b|ep[íi]grafe\b)|(?:arts?\.?\s*\d|artigos?\s*\d))/i;
+  /\s*(?:,\s*\be\b|\be\b)\s*(?=(?:(?:o|a|os|as|no|na|nos|nas|ao|à|aos|às|do|da|dos|das)\s+)?(?:arts?\.?\s*\d|artigos?\s*\d|§§?\s*\d|par[áa]grafos?\s+(?:\d|[úu]nico)|incisos?\s+[IVXLCDM]|al[íi]neas?\s+["“']?[a-z]|ementa\b|ep[íi]grafe\b))|\s*,\s*(?=(?:(?:o|a|os|as|no|na|nos|nas|ao|à|aos|às)\s+)(?:arts?\.?\s*\d|artigos?\s*\d|§§?\s*\d|par[áa]grafos?\s+(?:\d|[úu]nico)|incisos?\s+[IVXLCDM]|al[íi]neas?\s+["“']?[a-z]|ementa\b|ep[íi]grafe\b)|(?:arts?\.?\s*\d|artigos?\s*\d))/i;
 
 const ARTIGOS_SEGMENT_REGEX =
   /\b(?:arts?\.?|artigos?)\s+(\d+(?:[º°o])?(?:-[A-Z]+)?(?:\s*(?:,|e|ao?|at[ée](?:\s+o)?)\s*\d+(?:[º°o])?(?:-[A-Z]+)?)*)/gi;
@@ -550,6 +550,44 @@ function formatTargetList(targets: LegislativeNode[]): string {
   return `${labels.slice(0, -1).join(', ')} e ${labels[labels.length - 1]}`;
 }
 
+function extractQuotedStrings(text: string): string[] {
+  const out: string[] = [];
+  const regex = /"([^"]+)"|“([^”]+)”|'([^']+)'|‘([^’]+)’/g;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(text)) !== null) {
+    const val = m[1] ?? m[2] ?? m[3] ?? m[4] ?? '';
+    if (val) out.push(val);
+  }
+  return out;
+}
+
+const EXPR_NOUN_PATTERN =
+  '(?:as?\\s+express(?:[ãa]o|[õo]es)|os?\\s+termos?|as?\\s+palavras?|os?\\s+trechos?|os?\\s+voc[áa]bulos?|as?\\s+frases?)';
+const QUOTED_LITERAL_PATTERN = '(?:"[^"]+"|“[^”]+”|\'[^\']+\'|‘[^’]+’)';
+const TARGET_PREP_PATTERN = '(?:nos?|nas?|dos?|das?|em)';
+const REPLACE_CONNECTOR_PATTERN =
+  '(?:por|pel[oa]s?\\s+(?:express(?:[ãa]o|[õo]es)|termos?|palavras?|trechos?|voc[áa]bulos?|frases?))';
+
+const SUB_DIRECT_REGEX = new RegExp(
+  `substituam?-se\\s+${EXPR_NOUN_PATTERN}\\s+(${QUOTED_LITERAL_PATTERN})\\s+${REPLACE_CONNECTOR_PATTERN}\\s+(${QUOTED_LITERAL_PATTERN})\\s*,?\\s+(.+)`,
+  'i'
+);
+
+const SUB_INVERTED_REGEX = new RegExp(
+  `substituam?-se\\s*,?\\s*(${TARGET_PREP_PATTERN}\\s+.+?)\\s*,?\\s+${EXPR_NOUN_PATTERN}\\s*:?\\s*(${QUOTED_LITERAL_PATTERN})\\s+${REPLACE_CONNECTOR_PATTERN}\\s+(${QUOTED_LITERAL_PATTERN})\\s*\\.?$`,
+  'i'
+);
+
+const DEL_EXPR_DIRECT_REGEX = new RegExp(
+  `(?:suprimam?-se|excluam?-se|retirem?-se)\\s+${EXPR_NOUN_PATTERN}\\s*:?\\s*(${QUOTED_LITERAL_PATTERN}(?:\\s*(?:,|e)\\s*${QUOTED_LITERAL_PATTERN})*)\\s*,?\\s+(.+)`,
+  'i'
+);
+
+const DEL_EXPR_INVERTED_REGEX = new RegExp(
+  `(?:suprimam?-se|excluam?-se|retirem?-se)\\s*,?\\s*(${TARGET_PREP_PATTERN}\\s+.+?)\\s*,?\\s+${EXPR_NOUN_PATTERN}\\s*:?\\s*(${QUOTED_LITERAL_PATTERN}(?:\\s*(?:,|e)\\s*${QUOTED_LITERAL_PATTERN})*)\\s*\\.?$`,
+  'i'
+);
+
 /**
  * Interpretador 100% determinístico e offline de comandos legislativos canônicos.
  */
@@ -560,62 +598,89 @@ export function interpretAmendmentDeterministic(
   const trimmed = stripAmendmentHeaderLines(amendmentRawText);
   const commandClause = extractCommandClause(trimmed);
 
-  // 1. Substituição de expressão: Substitua(m)-se a(s) expressão(ões) "X" por "Y" no(s) art(s). Z
-  const subExprMatch = commandClause.match(
-    /substituam?-se\s+(?:as?\s+express(?:[ãa]o|[õo]es)|os?\s+termos?|as?\s+palavras?)\s+["“']([^"”']+)["”']\s+por\s+["“']([^"”']+)["”']\s+(.+)/i
-  );
-  if (subExprMatch) {
-    const { targets, missingKeys } = resolveTargetNodes(currentAst, subExprMatch[3]);
-    if (targets.length > 0 && missingKeys.length === 0) {
-      const targetListText = formatTargetList(targets);
-      return {
-        operations: targets.map((target) => ({
-          id: nextOpId(),
-          type: 'replace_substring',
-          targetNodeId: target.id,
-          targetDescription: target.label || target.type,
-          targetSubstring: subExprMatch[1],
-          replacementSubstring: subExprMatch[2],
-          proposedBy: 'deterministic',
+  // 1. Substituição de expressão (ordem direta ou invertida)
+  const subDirect = commandClause.match(SUB_DIRECT_REGEX);
+  const subInverted = subDirect ? null : commandClause.match(SUB_INVERTED_REGEX);
+  if (subDirect || subInverted) {
+    const targetExpr = subDirect ? subDirect[3] : subInverted![1];
+    const oldExpr = extractQuotedStrings(subDirect ? subDirect[1] : subInverted![2])[0];
+    const newExpr = extractQuotedStrings(subDirect ? subDirect[2] : subInverted![3])[0];
+    if (oldExpr && newExpr) {
+      const { targets, missingKeys } = resolveTargetNodes(currentAst, targetExpr);
+      if (targets.length > 0 && missingKeys.length === 0) {
+        const targetListText = formatTargetList(targets);
+        return {
+          operations: targets.map((target) => ({
+            id: nextOpId(),
+            type: 'replace_substring',
+            targetNodeId: target.id,
+            targetDescription: target.label || target.type,
+            targetSubstring: oldExpr,
+            replacementSubstring: newExpr,
+            proposedBy: 'deterministic',
+            confidence: 0.95,
+            reason: `Substituição literal de expressão em ${target.label || target.type}.`,
+          })),
           confidence: 0.95,
-          reason: `Substituição literal de expressão em ${target.label || target.type}.`,
-        })),
-        confidence: 0.95,
-        explanation: `Comando de substituição de expressão identificado em ${targetListText}.`,
-        requiresManualReview: false,
-      };
+          explanation: `Comando de substituição de expressão identificado em ${targetListText}.`,
+          requiresManualReview: false,
+        };
+      }
     }
   }
 
-  // 2. Supressão de expressão: Suprima(m)-se a(s) expressão(ões) "X" do(s) art(s). Z
-  const delExprMatch = commandClause.match(
-    /(?:suprimam?-se|excluam?-se)\s+(?:as?\s+express(?:[ãa]o|[õo]es)|os?\s+termos?|as?\s+palavras?)\s+["“']([^"”']+)["”']\s+(.+)/i
-  );
-  if (delExprMatch) {
-    const { targets, missingKeys } = resolveTargetNodes(currentAst, delExprMatch[2]);
-    if (targets.length > 0 && missingKeys.length === 0) {
-      const targetListText = formatTargetList(targets);
-      return {
-        operations: targets.map((target) => ({
-          id: nextOpId(),
-          type: 'replace_substring',
-          targetNodeId: target.id,
-          targetDescription: target.label || target.type,
-          targetSubstring: delExprMatch[1],
-          replacementSubstring: '',
-          proposedBy: 'deterministic',
+  // 2. Supressão de expressão (ordem direta ou invertida)
+  const delDirect = commandClause.match(DEL_EXPR_DIRECT_REGEX);
+  const delInverted = delDirect ? null : commandClause.match(DEL_EXPR_INVERTED_REGEX);
+  if (delDirect || delInverted) {
+    const exprsRaw = delDirect ? delDirect[1] : delInverted![2];
+    const targetExpr = delDirect ? delDirect[2] : delInverted![1];
+    const expressions = extractQuotedStrings(exprsRaw);
+    if (expressions.length > 0) {
+      const { targets, missingKeys } = resolveTargetNodes(currentAst, targetExpr);
+      if (targets.length > 0 && missingKeys.length === 0) {
+        const targetListText = formatTargetList(targets);
+        const ops: ASTOperation[] = [];
+        for (const target of targets) {
+          for (const expr of expressions) {
+            ops.push({
+              id: nextOpId(),
+              type: 'replace_substring',
+              targetNodeId: target.id,
+              targetDescription: target.label || target.type,
+              targetSubstring: expr,
+              replacementSubstring: '',
+              proposedBy: 'deterministic',
+              confidence: 0.95,
+              reason: `Supressão literal de expressão em ${target.label || target.type}.`,
+            });
+          }
+        }
+        return {
+          operations: ops,
           confidence: 0.95,
-          reason: `Supressão literal de expressão em ${target.label || target.type}.`,
-        })),
-        confidence: 0.95,
-        explanation: `Comando de supressão de expressão identificado em ${targetListText}.`,
-        requiresManualReview: false,
-      };
+          explanation: `Comando de supressão de expressão identificado em ${targetListText}.`,
+          requiresManualReview: false,
+        };
+      }
     }
   }
+
+  // Guarda de segurança: comandos que citam expressão/termo/palavra ou trecho longo entre aspas
+  // nunca devem cair na supressão integral do dispositivo.
+  const mentionsExpressionNoun =
+    /\b(?:express(?:[ãa]o|[õo]es)|termos?|palavras?|trechos?|voc[áa]bulos?|frases?)\b/i.test(
+      commandClause
+    );
+  const hasNonAlineaQuote = extractQuotedStrings(commandClause).some((s) => s.length >= 2);
 
   // 3. Supressão de dispositivo(s) inteiro(s), com suporte a plural, intervalos e cláusula renumerando-se
-  if (/^(?:suprimam?-se|excluam?-se)\b/i.test(commandClause) && !commandClause.includes(':')) {
+  if (
+    /^(?:suprimam?-se|excluam?-se)\b/i.test(commandClause) &&
+    !commandClause.includes(':') &&
+    !mentionsExpressionNoun &&
+    !hasNonAlineaQuote
+  ) {
     const hasRenumber = /\b(?:renumerando-se|reordenando-se)\b/i.test(commandClause);
     const targetClause =
       commandClause.split(/,?\s*\b(?:renumerando-se|reordenando-se)\b/i)[0] ?? commandClause;

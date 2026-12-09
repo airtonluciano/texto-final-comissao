@@ -779,4 +779,91 @@ Art. 5º Esta Lei entra em vigor na data de sua publicação.`;
     expect(partialMissing.requiresManualReview).toBe(true);
     expect(partialMissing.operations).toHaveLength(0);
   });
+
+  it('interpreta exclusão e substituição de expressão em ordem invertida sem apagar o dispositivo inteiro e limpa vírgula órfã', async () => {
+    const plEmenta = `PROJETO DE LEI Nº 1.799, DE 2025
+
+Institui o Dia Nacional de Valorização e Reconhecimento do Serviço Social do Comércio (Sesc) e do Serviço Nacional de Aprendizagem Comercial (Senac), e dá outras providências.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º Esta Lei institui o fundo provisório do Dia Nacional.
+
+Art. 2º Aplica-se prazo provisório.
+§ 1º Regra geral.
+§ 2º O órgão responderá no prazo de trinta dias.
+
+Art. 3º Fica o regulamento responsável pelo prazo de trinta dias.
+
+Art. 4º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const ast = parseLegislativeText(plEmenta);
+
+    // Caso exato da Emenda nº 2 - CE
+    const emenda2 = {
+      id: 'emenda-ce-2',
+      label: 'Emenda nº 2 - CE',
+      rawText:
+        'Exclua-se da ementa do Projeto de Lei nº 1.799, de 2025, a expressão “e dá outras providências”.',
+    };
+    const interp = interpretAmendmentDeterministic(emenda2.rawText, ast);
+    expect(interp.requiresManualReview).toBe(false);
+    expect(interp.operations).toHaveLength(1);
+    expect(interp.operations[0].type).toBe('replace_substring');
+    expect(interp.operations[0].targetSubstring).toBe('e dá outras providências');
+    expect(interp.operations[0].replacementSubstring).toBe('');
+
+    const exec = await executeTurn({
+      turnNumber: 1,
+      amendment: emenda2,
+      currentAst: ast,
+      operations: interp.operations,
+      interpreterMode: 'deterministic',
+    });
+    expect(exec.ok).toBe(true);
+    const serialized = serializeAst(exec.snapshot!.astAfter);
+    expect(serialized).toContain(
+      'Institui o Dia Nacional de Valorização e Reconhecimento do Serviço Social do Comércio (Sesc) e do Serviço Nacional de Aprendizagem Comercial (Senac).'
+    );
+    expect(serialized).not.toContain(',.');
+    expect(serialized).not.toContain('e dá outras providências');
+
+    const report = await generateQualityReport({
+      initialText: plEmenta,
+      finalAst: exec.snapshot!.astAfter,
+      turns: [exec.snapshot!],
+    });
+    expect(report.certificate.passed).toBe(true);
+    expect(report.certificate.externalWordsCount).toBe(0);
+
+    // Substituição em ordem invertida com "pela expressão"
+    const subInv = interpretAmendmentDeterministic(
+      'Substitua-se, no § 2º do art. 2º do PL nº 1.799, de 2025, a expressão "trinta dias" pela expressão "sessenta dias".',
+      ast
+    );
+    expect(subInv.requiresManualReview).toBe(false);
+    expect(subInv.operations).toHaveLength(1);
+    expect(subInv.operations[0].type).toBe('replace_substring');
+    expect(subInv.operations[0].targetDescription).toBe('§ 2º');
+    expect(subInv.operations[0].targetSubstring).toBe('trinta dias');
+    expect(subInv.operations[0].replacementSubstring).toBe('sessenta dias');
+
+    // Exclusão em múltiplos alvos coordenados ("da ementa e do art. 1º")
+    const multiExpr = interpretAmendmentDeterministic(
+      'Exclua-se da ementa e do art. 1º a expressão "Nacional".',
+      ast
+    );
+    expect(multiExpr.requiresManualReview).toBe(false);
+    expect(multiExpr.operations.map((o) => o.targetDescription)).toEqual(['Ementa', 'Art. 1º']);
+    expect(multiExpr.operations.every((o) => o.type === 'replace_substring')).toBe(true);
+
+    // Blindagem da Regra 3: se um comando citar expressão com aspas e não casar na Regra 2,
+    // nunca deve virar delete_node do dispositivo inteiro.
+    const malformedExpr = interpretAmendmentDeterministic(
+      'Exclua-se do art. 99º a expressão "não existe".',
+      ast
+    );
+    expect(malformedExpr.requiresManualReview).toBe(true);
+    expect(malformedExpr.operations).toHaveLength(0);
+  });
 });

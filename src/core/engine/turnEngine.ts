@@ -270,12 +270,16 @@ export async function executeTurn(params: {
       }
       const beforeFormatted = formatNodeLine(target);
       const rep = op.replacementSubstring ?? '';
-      const beforePart = target.text.slice(0, matchSpan.startOffset);
-      const afterPart = target.text.slice(matchSpan.endOffset);
-      // Limpa espaço duplicado apenas quando suprimindo uma expressão inteira
-      const joined = rep === ''
-        ? `${beforePart}${afterPart}`.replace(/ {2,}/g, ' ').replace(/\s+([,.;:])/g, '$1').trim()
-        : `${beforePart}${rep}${afterPart}`;
+      let left = target.text.slice(0, matchSpan.startOffset);
+      const right = target.text.slice(matchSpan.endOffset);
+      // Limpa vírgula/espaço órfãos na junção apenas quando suprimindo uma expressão inteira
+      if (rep === '' && /,\s*$/.test(left) && /^\s*[.;:,]/.test(right)) {
+        left = left.replace(/,\s*$/, '');
+      }
+      const joined =
+        rep === ''
+          ? `${left}${right}`.replace(/ {2,}/g, ' ').replace(/\s+([,.;:])/g, '$1').trim()
+          : `${left}${rep}${right}`;
 
       target.text = joined;
       const amendSpan = rep ? findVerbatimSpan(amendment.rawText, rep) : null;
