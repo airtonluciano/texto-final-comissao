@@ -346,6 +346,69 @@ export async function executeTurn(params: {
       }
 
       const insertIdx = op.type === 'insert_after' ? loc.index + 1 : loc.index;
+      const isAppendingAtBlockEnd =
+        op.type === 'insert_after' &&
+        refNode.inAmendmentBlock &&
+        loc.index === loc.list.length - 1;
+
+      if (isAppendingAtBlockEnd) {
+        const hadSuffix = refNode.quoteSuffix;
+        const hadInlineNR = /\s*\(NR\)\s*$/.test(refNode.text);
+        if (hadSuffix || hadInlineNR) {
+          const beforeRef = formatNodeLine(refNode);
+          refNode.quoteSuffix = undefined;
+          refNode.text = refNode.text.replace(/\s*\(NR\)\s*$/, '').trimEnd();
+          refNode.hasNR = false;
+          const afterRef = formatNodeLine(refNode);
+          diffs.push({
+            nodeId: refNode.id,
+            nodeLabel: `${refNode.label || refNode.type} (fechamento de bloco movido)`,
+            action: 'modified',
+            beforeText: beforeRef,
+            afterText: afterRef,
+            wordDiff: computeWordDiff(beforeRef, afterRef),
+          });
+
+          const flatInserted = flattenAst(parsedNew);
+          const lastInserted =
+            [...flatInserted]
+              .reverse()
+              .find((n) => n.type !== 'bloco_alteracao' && n.text.trim().length > 0) ??
+            flatInserted[flatInserted.length - 1];
+
+          if (lastInserted) {
+            lastInserted.quoteSuffix = undefined;
+            lastInserted.text = lastInserted.text
+              .replace(/\s*["”']?\s*\(NR\)\s*["”']?$/g, '')
+              .replace(/\s*["”']$/, '')
+              .trimEnd();
+
+            if (hadInlineNR) {
+              lastInserted.text = `${lastInserted.text} (NR)`;
+              lastInserted.quoteSuffix = hadSuffix ?? '”';
+              lastInserted.hasNR = true;
+            } else if (hadSuffix) {
+              lastInserted.quoteSuffix = hadSuffix;
+              lastInserted.hasNR = /\(NR\)/.test(hadSuffix);
+            }
+
+            autoNotes.push(
+              `Fechamento do bloco alterador (aspas e "(NR)") transferido de ${refNode.label || refNode.type} para o novo dispositivo final (${lastInserted.label || lastInserted.type}).`
+            );
+          }
+        }
+      } else if (refNode.inAmendmentBlock) {
+        // Se inserido em posição intermediária do bloco alterador, garante que não feche aspas antes do último dispositivo
+        for (const n of flattenAst(parsedNew)) {
+          n.quoteSuffix = undefined;
+          n.text = n.text
+            .replace(/\s*["”']?\s*\(NR\)\s*["”']?$/g, '')
+            .replace(/\s*["”']$/, '')
+            .trimEnd();
+          n.hasNR = false;
+        }
+      }
+
       loc.list.splice(insertIdx, 0, ...parsedNew);
       for (const inserted of flattenAst(parsedNew)) {
         insertedNodeIds.add(inserted.id);

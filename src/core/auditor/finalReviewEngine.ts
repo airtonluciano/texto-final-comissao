@@ -92,30 +92,60 @@ export function proposeMechanicalFix(
       break;
     }
 
-    case 'LC95-ART12-IIID-NR-DUPLICADO': {
-      actionLabel = 'Manter "(NR)" uma única vez ao final do artigo (art. 12, III, "d")';
+    case 'LC95-ART12-IIID-NR-DUPLICADO':
+    case 'LC95-ART12-IIID-NR-AUSENTE':
+    case 'LC95-ART12-FECHAMENTO-POSICAO': {
+      actionLabel =
+        finding.ruleId === 'LC95-ART12-FECHAMENTO-POSICAO'
+          ? 'Mover aspas de fechamento e "(NR)" para o final do artigo (art. 12, III, "d")'
+          : finding.ruleId === 'LC95-ART12-IIID-NR-DUPLICADO'
+            ? 'Manter "(NR)" uma única vez ao final do artigo (art. 12, III, "d")'
+            : 'Adicionar "(NR)" ao final do artigo alterado (art. 12, III, "d")';
+
       beforeText = serializeAst([origNode]);
+
+      // Detecta o estilo de fechamento usado no artigo original (ex.: '” (NR)', '" (NR)', '(NR)”', '(NR)"')
+      const origSubtree = flattenAst([origNode]);
+      let detectedStyle = origNode.quotePrefix === '"' ? '(NR)"' : '” (NR)';
+      for (const n of origSubtree) {
+        const line = formatNodeLine(n);
+        if (/”\s*\(NR\)\s*$/.test(line)) {
+          detectedStyle = '” (NR)';
+          break;
+        }
+        if (/"\s*\(NR\)\s*$/.test(line)) {
+          detectedStyle = '" (NR)';
+          break;
+        }
+        if (/\(NR\)\s*”\s*$/.test(line)) {
+          detectedStyle = '(NR)”';
+          break;
+        }
+        if (/\(NR\)\s*"\s*$/.test(line)) {
+          detectedStyle = '(NR)"';
+          break;
+        }
+      }
+
       const subtree = flattenAst([node]);
       for (const n of subtree) {
+        n.quoteSuffix = undefined;
         n.text = n.text
+          .replace(/\s*["”']?\s*\(NR\)\s*["”']?$/g, '')
           .replace(/\s*\(NR\)/g, '')
+          .replace(/\s*["”']$/, '')
           .replace(/[ \t]{2,}/g, ' ')
           .trimEnd();
         n.hasNR = false;
       }
-      const lastTarget = pickLastContentNodeForNR(node);
-      lastTarget.text = `${lastTarget.text.trimEnd()} (NR)`;
-      lastTarget.hasNR = true;
-      node.hasNR = true;
-      afterText = serializeAst([node]);
-      break;
-    }
 
-    case 'LC95-ART12-IIID-NR-AUSENTE': {
-      actionLabel = 'Adicionar "(NR)" ao final do artigo alterado (art. 12, III, "d")';
-      beforeText = serializeAst([origNode]);
       const lastTarget = pickLastContentNodeForNR(node);
-      lastTarget.text = `${lastTarget.text.trimEnd()} (NR)`;
+      if (detectedStyle === '” (NR)' || detectedStyle === '" (NR)') {
+        lastTarget.quoteSuffix = detectedStyle;
+      } else {
+        lastTarget.text = `${lastTarget.text.trimEnd()} (NR)`;
+        lastTarget.quoteSuffix = detectedStyle.endsWith('”') ? '”' : '"';
+      }
       lastTarget.hasNR = true;
       node.hasNR = true;
       afterText = serializeAst([node]);

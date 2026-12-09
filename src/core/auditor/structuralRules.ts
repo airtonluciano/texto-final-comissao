@@ -1,5 +1,6 @@
 import { AuditFinding, LegislativeNode, NodeType } from '../ast/types';
 import { flattenAst } from '../ast/parser';
+import { formatNodeLine } from '../ast/serializer';
 import { isValidRoman } from '../ast/roman';
 import { isOmissionLine } from '../ast/legislativeFormatting';
 
@@ -347,7 +348,7 @@ export function runStructuralAudit(ast: LegislativeNode[]): AuditFinding[] {
     if (node.inAmendmentBlock && node.type === 'artigo') {
       const subtree = flattenAst([node]);
       const nrCount = subtree.reduce(
-        (acc, n) => acc + (n.text.match(/\(NR\)/g)?.length ?? 0),
+        (acc, n) => acc + (formatNodeLine(n).match(/\(NR\)/g)?.length ?? 0),
         0
       );
       if (nrCount === 0) {
@@ -381,6 +382,31 @@ export function runStructuralAudit(ast: LegislativeNode[]): AuditFinding[] {
           nodeLabel: node.label,
           message: `Indicação "(NR)" corretamente posicionada uma única vez em ${node.label}.`,
         });
+      }
+
+      // Verifica se fechamento de aspas ou (NR) aparece em dispositivo intermediário do artigo alterado
+      for (let idx = 0; idx < subtree.length - 1; idx++) {
+        const sub = subtree[idx];
+        const subLine = formatNodeLine(sub);
+        const hasEarlyClose =
+          Boolean(sub.quoteSuffix) ||
+          /["”]\s*(?:\(NR\))?\s*$/.test(sub.text) ||
+          /\(NR\)/.test(subLine);
+        if (hasEarlyClose) {
+          const nextSub = subtree[idx + 1];
+          findings.push({
+            ruleId: 'LC95-ART12-FECHAMENTO-POSICAO',
+            layer: 'structural_lc95',
+            severity: 'error',
+            lc95Reference: 'LC 95/1998, art. 12, III, "d"',
+            nodeId: node.id,
+            nodeLabel: node.label,
+            message: `Fechamento de bloco alterador (aspas e/ou "(NR)") posicionado em dispositivo intermediário (${sub.label || sub.type}), deixando dispositivos posteriores (${nextSub.label || nextSub.type}) fora das aspas do artigo.`,
+            recommendation:
+              'Mova as aspas de fechamento e a indicação "(NR)" para o final do último dispositivo alterado deste artigo.',
+          });
+          break;
+        }
       }
     }
 

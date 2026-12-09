@@ -276,6 +276,7 @@ export function parseLegislativeText(
   let hasEmenta = false;
   let hasPreambulo = false;
   let inAmendmentBlock = false;
+  let blockOpenQuote: 'double' | 'single' | null = null;
   let currentOffset = 0;
 
   // Pilha de contexto para hierarquia Artigo -> Parágrafo -> Inciso -> Alínea -> Item
@@ -303,7 +304,6 @@ export function parseLegislativeText(
     let workingLine = trimmed;
 
     const startsWithQuote = /^["“']/.test(workingLine);
-    const endsWithQuote = /["”']$/.test(workingLine);
     const looksLikeDeviceAfterQuote =
       startsWithQuote &&
       /^(?:Art\.?|§|Par[áa]grafo\s+[úu]nico|[IVXLCDM]+\s*[-–—\.\)]|[a-z]\)|\d+\.\s|\.{3,}|…)/i.test(
@@ -313,16 +313,39 @@ export function parseLegislativeText(
     if (!inAmendmentBlock && looksLikeDeviceAfterQuote && hasSeenArticle) {
       inAmendmentBlock = true;
       quotePrefix = workingLine[0];
+      blockOpenQuote = quotePrefix === "'" ? 'single' : 'double';
       workingLine = workingLine.slice(1).trim();
     } else if (inAmendmentBlock && startsWithQuote && !workingLine.startsWith('""')) {
       quotePrefix = workingLine[0];
       workingLine = workingLine.slice(1).trim();
     }
 
-    const closingAmendmentBlock = inAmendmentBlock && endsWithQuote;
-    if (closingAmendmentBlock) {
-      quoteSuffix = workingLine[workingLine.length - 1];
-      workingLine = workingLine.slice(0, -1).trim();
+    let closingAmendmentBlock = false;
+    if (inAmendmentBlock) {
+      // 1. Padrão Senado/Câmara: termina com aspa de fechamento seguida de (NR), ex.: ” (NR) ou " (NR)
+      const senadoEndMatch = workingLine.match(/(["”']\s*\(NR\))$/);
+      if (
+        senadoEndMatch &&
+        (blockOpenQuote === 'single'
+          ? senadoEndMatch[1].startsWith("'")
+          : !senadoEndMatch[1].startsWith("'"))
+      ) {
+        closingAmendmentBlock = true;
+        quoteSuffix = senadoEndMatch[1];
+        workingLine = workingLine.slice(0, -senadoEndMatch[1].length).trim();
+      } else {
+        // 2. Padrão Planalto ou fechamento simples: termina com aspa (ex.: (NR)" ou ”)
+        const lastChar = workingLine[workingLine.length - 1];
+        const matchesQuoteType =
+          blockOpenQuote === 'single'
+            ? lastChar === "'"
+            : lastChar === '"' || lastChar === '”';
+        if (matchesQuoteType) {
+          closingAmendmentBlock = true;
+          quoteSuffix = lastChar;
+          workingLine = workingLine.slice(0, -1).trim();
+        }
+      }
     }
 
     // Se for reticências/linha pontilhada de continuidade dentro de bloco Art. 12 ("..." ou "......")
@@ -358,6 +381,7 @@ export function parseLegislativeText(
       }
       if (closingAmendmentBlock) {
         inAmendmentBlock = false;
+        blockOpenQuote = null;
         currentBlockArticle = null;
         currentBlockParagraph = null;
         currentBlockInciso = null;
@@ -407,7 +431,10 @@ export function parseLegislativeText(
     if (info.type === 'preambulo') hasPreambulo = true;
     if (info.type === 'artigo') hasSeenArticle = true;
 
-    const hasNR = NR_REGEX.test(workingLine) || NR_REGEX.test(trimmed);
+    const hasNR =
+      NR_REGEX.test(workingLine) ||
+      NR_REGEX.test(trimmed) ||
+      Boolean(quoteSuffix && /\(NR\)/.test(quoteSuffix));
     const status: LegislativeNode['status'] = REVOKED_REGEX.test(workingLine)
       ? 'revoked'
       : VETOED_REGEX.test(workingLine)
@@ -484,6 +511,7 @@ export function parseLegislativeText(
 
       if (closingAmendmentBlock) {
         inAmendmentBlock = false;
+        blockOpenQuote = null;
         currentBlockArticle = null;
         currentBlockParagraph = null;
         currentBlockInciso = null;

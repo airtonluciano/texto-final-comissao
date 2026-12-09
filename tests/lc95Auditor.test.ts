@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { parseLegislativeText } from '../src/core/ast/parser';
+import {
+  applyMechanicalFix,
+  proposeMechanicalFix,
+} from '../src/core/auditor/finalReviewEngine';
 import { generateQualityReport } from '../src/core/auditor/lc95Auditor';
 import { SAMPLE_AMENDING_BILL, SAMPLE_NEW_LAW } from './fixtures/sampleBills';
 
@@ -111,5 +115,62 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
 
     expect(report.findings.some((f) => f.ruleId === 'LC95-OMISSAO-EM-NORMA-NOVA')).toBe(false);
     expect(report.certificate.passed).toBe(true);
+  });
+
+  it('detecta fechamento de bloco Art. 12 (aspas e NR) em dispositivo intermediário e corrige em 1 clique', async () => {
+    const brokenClosingBill = `PROJETO DE LEI Nº 3.272, DE 2024
+
+Altera a Lei nº 10.826, de 22 de dezembro de 2003.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º A Lei nº 10.826, de 22 de dezembro de 2003, passa a vigorar com as seguintes alterações:
+“Art. 10. O porte de arma será autorizado pela Polícia Federal.
+§ 3º Aplicam-se as restrições regulamentares.” (NR)
+§ 4º Revogada a medida protetiva, cessará a autorização.
+
+Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
+
+    // Simula nó § 4º adicionado dentro de Art. 10 depois do § 3º que ainda mantinha ” (NR)
+    const ast = parseLegislativeText(brokenClosingBill);
+    // Na string crua acima, § 4º fora das aspas caiu como irmão em Art. 1º; movemos para dentro de Art. 10 para simular exatamente o defeito estrutural
+    const art1 = ast.find((n) => n.normalizedKey === 'art.1')!;
+    const art10 = art1.children.find((n) => n.normalizedKey === 'art.1.alt.art.10')!;
+    const par4Idx = art1.children.findIndex((n) => n.type === 'paragrafo');
+    if (par4Idx !== -1) {
+      const [par4] = art1.children.splice(par4Idx, 1);
+      par4.inAmendmentBlock = true;
+      art10.children.push(par4);
+    }
+
+    const reportBefore = await generateQualityReport({
+      initialText: brokenClosingBill,
+      finalAst: ast,
+      turns: [],
+      postTurnsAst: ast,
+    });
+
+    const posFinding = reportBefore.findings.find(
+      (f) => f.ruleId === 'LC95-ART12-FECHAMENTO-POSICAO'
+    );
+    expect(posFinding).toBeDefined();
+
+    const proposal = proposeMechanicalFix(ast, posFinding!);
+    expect(proposal).not.toBeNull();
+    expect(proposal?.afterText).toContain('restrições regulamentares.\n§ 4º Revogada');
+    expect(proposal?.afterText).toContain('cessará a autorização.” (NR)');
+
+    const { nextAst, record } = applyMechanicalFix(ast, proposal!);
+    const reportAfter = await generateQualityReport({
+      initialText: brokenClosingBill,
+      finalAst: nextAst,
+      turns: [],
+      postTurnsAst: ast,
+      finalRevisions: [record],
+    });
+    expect(
+      reportAfter.findings.some((f) => f.ruleId === 'LC95-ART12-FECHAMENTO-POSICAO')
+    ).toBe(false);
+    expect(reportAfter.summary.errors).toBe(0);
   });
 });

@@ -500,4 +500,72 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
     expect(final2).toContain('Art. 3º Disposição adicional.');
     expect(final2).not.toContain('Art. 3º Art. 3º');
   });
+
+  it('PL 3.272/2024: move aspas e "(NR)" do § 3º para o novo § 4º e reconhece Art. 2º como vigência sem exigir (NR)', async () => {
+    const pl3272 = `PROJETO DE LEI Nº 3.272, DE 2024
+Altera a Lei nº 10.826, de 22 de dezembro de 2003 (Estatuto do Desarmamento), para autorizar o porte de arma de fogo para as mulheres sob medida protetiva de urgência.
+O CONGRESSO NACIONAL decreta:
+Art. 1º A Lei nº 10.826, de 22 de dezembro de 2003, passa a vigorar com as seguintes alterações:
+“Art. 10. ............................................................................
+............................................................................................
+I – demonstrar a sua efetiva necessidade por exercício de atividade profissional de risco ou de ameaça à sua integridade física ou por ser mulher sob medida protetiva de urgência, nos termos da Lei nº 11.340, de 7 de agosto de 2006;
+............................................................................................
+§ 3º A autorização de porte para mulher sob medida protetiva de urgência, nos termos da Lei nº 11.340, de 7 de agosto de 2006, deverá atender aos critérios estabelecidos no regulamento, ressalvando-se a idade mínima de 18 anos.” (NR)
+“Art. 28. É vedado ao menor de 25 (vinte e cinco) anos adquirir arma de fogo, ressalvados os integrantes das entidades constantes dos incisos I, II, III, V, VI, VII e X do caput do art. 6º desta Lei, e a mulher sob medida protetiva de urgência, nos termos da Lei nº 11.340, de 7 de agosto de 2006.” (NR)
+Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const emenda1 = {
+      id: 'amend_1796845492630_1',
+      label: 'Emenda 1',
+      rawText: `Insira-se o seguinte § 4º no art. 10 da Lei nº 10.826, de 22 de dezembro de 2003, na forma do art. 1º do Projeto de Lei nº 3.272, de 2024:
+“Art. 10. ...........................................................................
+...........................................................................................
+§ 4º Revogada a medida protetiva de urgência, cessará a autorização excepcional de porte de arma de fogo prevista neste artigo, permanecendo assegurado o exercício da posse da arma de fogo nos termos desta Lei.” (NR)`,
+    };
+
+    const ast = parseLegislativeText(pl3272);
+    const par3 = flattenAst(ast).find((n) => n.normalizedKey === 'art.1.alt.art.10.par.3')!;
+    expect(par3).toBeDefined();
+
+    const res = await executeTurn({
+      turnNumber: 1,
+      amendment: emenda1,
+      currentAst: ast,
+      operations: [
+        {
+          id: 'op_llm_1_1',
+          type: 'insert_after',
+          targetNodeId: par3.id,
+          newLabel: '§ 4º',
+          newText:
+            '§ 4º Revogada a medida protetiva de urgência, cessará a autorização excepcional de porte de arma de fogo prevista neste artigo, permanecendo assegurado o exercício da posse da arma de fogo nos termos desta Lei.',
+          proposedBy: 'llm_byok',
+        },
+      ],
+      interpreterMode: 'llm_byok',
+    });
+
+    expect(res.ok).toBe(true);
+    const snap = res.snapshot!;
+    const finalText = serializeAst(snap.astAfter);
+
+    expect(finalText).toContain('ressalvando-se a idade mínima de 18 anos.');
+    expect(finalText).not.toContain('ressalvando-se a idade mínima de 18 anos.” (NR)');
+    expect(finalText).toContain('nos termos desta Lei.” (NR)');
+    expect(finalText).not.toContain('§ 4º § 4º');
+
+    const report = await generateQualityReport({
+      initialText: pl3272,
+      finalAst: snap.astAfter,
+      turns: [snap],
+    });
+
+    expect(report.summary.errors).toBe(0);
+    expect(report.findings.some((f) => f.ruleId === 'LC95-ART8-VIGENCIA' && f.severity === 'ok')).toBe(true);
+    expect(report.findings.some((f) => f.ruleId === 'LC95-ART12-FECHAMENTO-POSICAO')).toBe(false);
+    expect(report.findings.some((f) => f.nodeLabel === 'Art. 2º' && f.ruleId.includes('NR'))).toBe(false);
+    expect(report.certificate.passed).toBe(true);
+    expect(report.certificate.externalWordsCount).toBe(0);
+    expect(report.certificate.status).toBe('strict_verbatim');
+  });
 });
