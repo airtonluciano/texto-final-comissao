@@ -7,7 +7,10 @@ import {
   letterToIndex,
   romanToInt,
 } from '../ast/roman';
-import { stripOmissionMarkersForOwnNorm } from '../ast/legislativeFormatting';
+import {
+  isOmissionLine,
+  stripOmissionMarkersForOwnNorm,
+} from '../ast/legislativeFormatting';
 
 let opCounter = 0;
 function nextOpId(): string {
@@ -217,16 +220,69 @@ function buildKeysForSegment(seg: ParsedTargetSegment): string[] {
   return keys;
 }
 
+const HOST_ARTICLE_QUALIFIER_REGEX =
+  /,?\s*(?:(?:conforme\s+)?(?:propost[oa]s?|alterad[oa]s?|inclu[íi]d[oa]s?|acresc(?:id[oa]s?|entad[oa]s?)|modificad[oa]s?|constantes?|contid[oa]s?|previst[oa]s?|redigid[oa]s?)\s+(?:pel[oa]s?|d[oa]s?|n[oa]s?)|(?:na\s+forma|nos\s+termos)\s+d[oa]s?)\s+art\.?\s*(\d+)(?:[º°o])?(?:-([A-Z]+))?(?:\s+d[oa]\s+(?:Projeto\s+de\s+Lei(?:\s+Complementar)?|PLP?|PEC|MPV?|PDL|PRS|Substitutivo|Proposi[çc][ãa]o|texto)(?:\s+n[º°o\.]?\s*[\d.]+(?:,\s*de\s*\d{4}|\/\d{4})?)?)?/i;
+
+export function extractHostArticleScope(
+  clause: string,
+  ast?: LegislativeNode[]
+): { cleanedClause: string; hostArtKey?: string } {
+  const match = clause.match(HOST_ARTICLE_QUALIFIER_REGEX);
+  if (!match || match.index === undefined) {
+    return { cleanedClause: clause };
+  }
+  const num = parseInt(match[1], 10);
+  if (Number.isNaN(num)) {
+    return { cleanedClause: clause };
+  }
+  const alpha = match[2]?.toUpperCase();
+  const candidateHostKey = `art.${num}${alpha ? `-${alpha}` : ''}`;
+
+  if (ast) {
+    const all = flattenAst(ast);
+    const hasHostAmendmentBlock = all.some(
+      (n) => n.inAmendmentBlock && n.normalizedKey.startsWith(`${candidateHostKey}.alt.`)
+    );
+    if (!hasHostAmendmentBlock) {
+      return { cleanedClause: clause };
+    }
+  }
+
+  const before = clause.slice(0, match.index);
+  const after = clause.slice(match.index + match[0].length);
+  const cleanedClause = `${before} ${after}`
+    .replace(/\s+/g, ' ')
+    .replace(/\s+,/g, ',')
+    .trim();
+
+  if (
+    !/\b(?:arts?\.?|artigos?|par[áa]grafos?|incisos?|al[íi]neas?|itens?|ementa|ep[íi]grafe)\b|§§?/i.test(
+      cleanedClause
+    )
+  ) {
+    return { cleanedClause: clause };
+  }
+
+  return { cleanedClause, hostArtKey: candidateHostKey };
+}
+
 /**
  * Resolve uma ou mais referências textuais de dispositivos (ex.: "os arts. 3º e 4º",
  * "os §§ 1º e 2º do art. 1º", "os incisos I a III do art. 2º") para nós existentes na AST.
  */
 export function resolveTargetNodes(
   ast: LegislativeNode[],
-  commandHeader: string
+  commandHeader: string,
+  hostArtKey?: string
 ): TargetResolutionResult {
   const all = flattenAst(ast);
-  const rawSegments = commandHeader
+  const scoped =
+    hostArtKey !== undefined
+      ? { cleanedClause: commandHeader, hostArtKey }
+      : extractHostArticleScope(commandHeader, ast);
+  const effectiveHostArtKey = scoped.hostArtKey;
+
+  const rawSegments = scoped.cleanedClause
     .split(SEGMENT_SPLIT_REGEX)
     .map((s) => s.trim())
     .filter(Boolean);
@@ -283,6 +339,15 @@ export function resolveTargetNodes(
       let node: LegislativeNode | null = null;
       if (key === 'ementa' || key === 'epigrafe') {
         node = all.find((n) => n.type === key) ?? null;
+      } else if (effectiveHostArtKey) {
+        node =
+          all.find((n) => n.normalizedKey === `${effectiveHostArtKey}.alt.${key}`) ??
+          all.find(
+            (n) =>
+              n.normalizedKey.startsWith(`${effectiveHostArtKey}.alt.`) &&
+              n.normalizedKey.endsWith(`.${key}`)
+          ) ??
+          null;
       } else {
         node =
           all.find((n) => n.normalizedKey === key) ??
@@ -311,26 +376,93 @@ export function resolveTargetNodes(
  */
 export function resolveTargetNode(
   ast: LegislativeNode[],
-  commandHeader: string
+  commandHeader: string,
+  hostArtKey?: string
 ): LegislativeNode | null {
-  return resolveTargetNodes(ast, commandHeader).targets[0] ?? null;
+  return resolveTargetNodes(ast, commandHeader, hostArtKey).targets[0] ?? null;
 }
 
 /**
  * Extrai o corpo redacional após o comando (após dois-pontos ":" e eventual quebra de linha),
- * preservando integralmente o texto literal da emenda (removendo apenas aspas externas de citação se envolverem todo o bloco).
+ * preservando integralmente o texto literal da emenda (removendo apenas aspas externas de citação
+ * e eventual fechamento "(NR)" externo quando envolverem todo o bloco).
  */
 function extractProposedBody(amendmentText: string, colonIndex: number): string {
   const after = amendmentText.slice(colonIndex + 1).trim();
   if (!after) return '';
-  // Se todo o bloco estiver envolvido por um par de aspas externas de citação, remove apenas o par externo
-  if (
-    (after.startsWith('"') && after.endsWith('"')) ||
-    (after.startsWith('“') && after.endsWith('”'))
-  ) {
-    return after.slice(1, -1).trim();
+
+  const pairs: Array<[string, string]> = [
+    ['"', '"'],
+    ['“', '”'],
+  ];
+  for (const [open, close] of pairs) {
+    if (!after.startsWith(open)) continue;
+    const suffixNrMatch = after.match(
+      new RegExp(`^\\${open}([\\s\\S]*)\\${close}\\s*\\(NR\\)$`)
+    );
+    if (suffixNrMatch) {
+      const inner = suffixNrMatch[1];
+      if (!inner.includes(close)) {
+        return inner.trim();
+      }
+    }
+    if (after.endsWith(close)) {
+      const inner = after.slice(1, -1);
+      if (!inner.includes(close) || !/["”]\s*\r?\n\s*["“]/.test(inner)) {
+        return inner.trim();
+      }
+    }
   }
+
   return after;
+}
+
+const CONTEXTUAL_STUB_LINE_REGEX =
+  /^["“']?\s*(?:Art\.?\s*\d+(?:[º°o])?(?:-[A-Z]+)?\.?|§\s*\d+(?:[º°o])?(?:-[A-Z]+)?\.?|Par[áa]grafo\s+[úu]nico\.?|[IVXLCDM]+(?:-[A-Z]+)?\s*[-–—.\)]|[a-z](?:-[A-Z]+)?\))\s*(?:\.{3,}|…+|(?:\.\s+){2,}\.)\s*["”']?(?:\s*\(NR\))?$/i;
+
+/**
+ * Remove com segurança linhas contextuais pontilhadas nas bordas (ex.: "Art. 7º .....", "§ 8º .....",
+ * ".....” (NR)") sem jamais alterar ou suprimir qualquer palavra do núcleo redacional da emenda.
+ */
+function unwrapContextualCitationEnvelope(
+  body: string,
+  inAmendmentBlockTarget: boolean
+): { text: string; unwrapped: boolean } {
+  const lines = body.split(/\r?\n/);
+  let start = 0;
+  while (start < lines.length) {
+    const t = lines[start].trim();
+    if (!t || isOmissionLine(t) || CONTEXTUAL_STUB_LINE_REGEX.test(t)) {
+      start += 1;
+      continue;
+    }
+    break;
+  }
+
+  let end = lines.length - 1;
+  while (end >= start) {
+    const t = lines[end].trim();
+    if (!t || isOmissionLine(t) || /^(?:["”']\s*)?\(NR\)$/i.test(t)) {
+      end -= 1;
+      continue;
+    }
+    break;
+  }
+
+  if (start > end) {
+    return { text: body.trim(), unwrapped: false };
+  }
+
+  const unwrapped = start > 0 || end < lines.length - 1;
+  const kept = lines.slice(start, end + 1);
+
+  if (unwrapped || inAmendmentBlockTarget) {
+    kept[kept.length - 1] = kept[kept.length - 1]
+      .replace(/\s*["”']?\s*\(NR\)\s*["”']?$/i, '')
+      .trimEnd();
+  }
+
+  return { text: kept.join('\n').trim(), unwrapped };
 }
 
 const AMENDMENT_HEADER_LINE_REGEX =
@@ -386,20 +518,285 @@ function findCommandColonIndex(text: string): number {
   return text.indexOf(':');
 }
 
+type StructuralDeviceType = 'artigo' | 'paragrafo' | 'inciso' | 'alinea' | 'item';
+
+interface NewDeviceSpec {
+  type: StructuralDeviceType;
+  ordinalNumber?: number;
+  alphaSuffix?: string;
+  isUniqueParagraph?: boolean;
+}
+
+const HIERARCHY_RANK: Record<StructuralDeviceType, number> = {
+  artigo: 1,
+  paragrafo: 2,
+  inciso: 3,
+  alinea: 4,
+  item: 5,
+};
+
+function parseSingleNewDeviceSpec(fragment: string): NewDeviceSpec | null {
+  const clean = fragment.trim().replace(/[.,;:\s]+$/, '');
+  if (!clean) return null;
+
+  if (/^par[áa]grafo\s+[úu]nico$/i.test(clean)) {
+    return { type: 'paragrafo', ordinalNumber: 1, isUniqueParagraph: true };
+  }
+
+  const parMatch = clean.match(/^(?:par[áa]grafo|§§?)\s*(\d+)(?:[º°o])?(?:-([A-Z]+))?$/i);
+  if (parMatch) {
+    return {
+      type: 'paragrafo',
+      ordinalNumber: parseInt(parMatch[1], 10),
+      alphaSuffix: parMatch[2]?.toUpperCase(),
+    };
+  }
+
+  const incMatch = clean.match(/^inciso\s+([IVXLCDM]+)(?:-([A-Z]+))?$/i);
+  if (incMatch) {
+    const romanUpper = incMatch[1].toUpperCase();
+    if (!isValidRoman(romanUpper)) return null;
+    const ord = romanToInt(romanUpper);
+    if (ord === null) return null;
+    return {
+      type: 'inciso',
+      ordinalNumber: ord,
+      alphaSuffix: incMatch[2]?.toUpperCase(),
+    };
+  }
+
+  const aliMatch = clean.match(/^al[íi]nea\s+["“']?([a-zA-Z])(?:-([A-Z]+))?["”']?$/i);
+  if (aliMatch) {
+    const ord = letterToIndex(aliMatch[1].toLowerCase());
+    if (ord === null) return null;
+    return {
+      type: 'alinea',
+      ordinalNumber: ord,
+      alphaSuffix: aliMatch[2]?.toUpperCase(),
+    };
+  }
+
+  const itemMatch = clean.match(/^item\s+(\d+)(?:-([A-Z]+))?$/i);
+  if (itemMatch) {
+    return {
+      type: 'item',
+      ordinalNumber: parseInt(itemMatch[1], 10),
+      alphaSuffix: itemMatch[2]?.toUpperCase(),
+    };
+  }
+
+  const artMatch = clean.match(/^(?:artigo|art\.?)\s*(\d+)(?:[º°o])?(?:-([A-Z]+))?$/i);
+  if (artMatch) {
+    return {
+      type: 'artigo',
+      ordinalNumber: parseInt(artMatch[1], 10),
+      alphaSuffix: artMatch[2]?.toUpperCase(),
+    };
+  }
+
+  return null;
+}
+
+function getNodeOrdinalSpec(node: LegislativeNode): {
+  ordinalNumber?: number;
+  alphaSuffix?: string;
+  isUniqueParagraph?: boolean;
+} {
+  if (node.ordinalNumber !== undefined || node.isUniqueParagraph) {
+    return {
+      ordinalNumber: node.ordinalNumber,
+      alphaSuffix: node.alphaSuffix,
+      isUniqueParagraph: node.isUniqueParagraph,
+    };
+  }
+  const label = node.label.trim();
+  if (node.type === 'inciso') {
+    const m = label.match(/^([IVXLCDM]+)(?:-([A-Z]+))?/i);
+    if (m) {
+      const ord = romanToInt(m[1]);
+      if (ord !== null) return { ordinalNumber: ord, alphaSuffix: m[2]?.toUpperCase() };
+    }
+  } else if (node.type === 'alinea') {
+    const m = label.match(/^([a-zA-Z])(?:-([A-Z]+))?\)/);
+    if (m) {
+      const ord = letterToIndex(m[1].toLowerCase());
+      if (ord !== null) return { ordinalNumber: ord, alphaSuffix: m[2]?.toUpperCase() };
+    }
+  }
+  return {};
+}
+
+function compareDeviceOrder(
+  aOrd: number | undefined,
+  aAlpha: string | undefined,
+  bOrd: number | undefined,
+  bAlpha: string | undefined
+): number {
+  if (aOrd !== undefined && bOrd !== undefined && aOrd !== bOrd) {
+    return aOrd - bOrd;
+  }
+  const aa = aAlpha ?? '';
+  const bb = bAlpha ?? '';
+  if (aa === bb) return 0;
+  return aa < bb ? -1 : 1;
+}
+
+interface AdditionPlacementResult {
+  target: LegislativeNode;
+  position: 'insert_before' | 'insert_after' | 'insert_first_child';
+  shouldRenumber: boolean;
+  newNodeType?: LegislativeNode['type'];
+}
+
+function resolveParentChildAddition(
+  currentAst: LegislativeNode[],
+  headerBeforeRenumber: string,
+  hasRenumber: boolean,
+  hostArtKey?: string
+): AdditionPlacementResult | { blocked: true } | null {
+  const normalizedHeader = headerBeforeRenumber.replace(/\s+/g, ' ').trim();
+  let newSpec: NewDeviceSpec | null = null;
+  let parentClause = '';
+
+  // Ordem A: "Acrescente-se ao <pai> ..., o/a seguinte <novo>"
+  const orderAMatch = normalizedHeader.match(/^(.+?)(?:,|\s)+\b(?:o|a)\s+seguinte\s+(.+)$/i);
+  if (orderAMatch) {
+    const candidateSpec = parseSingleNewDeviceSpec(orderAMatch[2]);
+    if (candidateSpec) {
+      newSpec = candidateSpec;
+      parentClause = orderAMatch[1];
+    }
+  }
+
+  // Ordem B com "o/a seguinte": "Acrescente-se/Insira-se o/a seguinte <novo> ao/no <pai>"
+  if (!newSpec) {
+    const orderBSeguMatch = normalizedHeader.match(
+      /^(?:acrescentem?-se|incluam?-se|insiram?-se|adicionem?-se)\s+(?:o|a)\s+seguinte\s+(.+?)\s+(?:ao|à|no|na)\s+(.+)$/i
+    );
+    if (orderBSeguMatch) {
+      const candidateSpec = parseSingleNewDeviceSpec(orderBSeguMatch[1]);
+      if (candidateSpec) {
+        newSpec = candidateSpec;
+        parentClause = orderBSeguMatch[2];
+      }
+    }
+  }
+
+  // Ordem B direta sem "seguinte": "Acrescente-se [o/a] <novo> ao/no <pai>"
+  if (!newSpec) {
+    const orderBDirectMatch = normalizedHeader.match(
+      /^(?:acrescentem?-se|incluam?-se|insiram?-se|adicionem?-se)\s+(?:(?:o|a)\s+)?(.+?)\s+(?:ao|à|no|na)\s+(.+)$/i
+    );
+    if (orderBDirectMatch) {
+      const candidateSpec = parseSingleNewDeviceSpec(orderBDirectMatch[1]);
+      if (candidateSpec) {
+        newSpec = candidateSpec;
+        parentClause = orderBDirectMatch[2];
+      }
+    }
+  }
+
+  if (!newSpec || !parentClause) return null;
+
+  const { targets, missingKeys } = resolveTargetNodes(currentAst, parentClause, hostArtKey);
+  if (targets.length !== 1 || missingKeys.length > 0) return null;
+
+  const parent = targets[0];
+  const parentRank = HIERARCHY_RANK[parent.type as StructuralDeviceType];
+  const childRank = HIERARCHY_RANK[newSpec.type];
+  if (!parentRank || !childRank || childRank <= parentRank) return null;
+
+  const sameTypeChildren = parent.children.filter((c) => c.type === newSpec!.type);
+  if (sameTypeChildren.length === 0) {
+    return {
+      target: parent,
+      position: 'insert_first_child',
+      shouldRenumber: false,
+      newNodeType: newSpec.type,
+    };
+  }
+
+  const existingSame = sameTypeChildren.find((child) => {
+    if (newSpec!.isUniqueParagraph && child.isUniqueParagraph) return true;
+    const childSpec = getNodeOrdinalSpec(child);
+    return (
+      newSpec!.ordinalNumber !== undefined &&
+      childSpec.ordinalNumber === newSpec!.ordinalNumber &&
+      (childSpec.alphaSuffix ?? '') === (newSpec!.alphaSuffix ?? '')
+    );
+  });
+
+  if (existingSame) {
+    if (hasRenumber && !existingSame.inAmendmentBlock) {
+      return {
+        target: existingSame,
+        position: 'insert_before',
+        shouldRenumber: true,
+        newNodeType: newSpec.type,
+      };
+    }
+    return { blocked: true };
+  }
+
+  let prevChild: LegislativeNode | null = null;
+  let nextChild: LegislativeNode | null = null;
+  for (const child of sameTypeChildren) {
+    const childSpec = getNodeOrdinalSpec(child);
+    const cmp = compareDeviceOrder(
+      childSpec.ordinalNumber,
+      childSpec.alphaSuffix,
+      newSpec.ordinalNumber,
+      newSpec.alphaSuffix
+    );
+    if (cmp < 0) {
+      prevChild = child;
+    } else if (cmp > 0 && !nextChild) {
+      nextChild = child;
+    }
+  }
+
+  if (prevChild) {
+    return {
+      target: prevChild,
+      position: 'insert_after',
+      shouldRenumber: hasRenumber && !prevChild.inAmendmentBlock,
+      newNodeType: newSpec.type,
+    };
+  }
+
+  if (nextChild) {
+    return {
+      target: nextChild,
+      position: 'insert_before',
+      shouldRenumber: hasRenumber && !nextChild.inAmendmentBlock,
+      newNodeType: newSpec.type,
+    };
+  }
+
+  return {
+    target: sameTypeChildren[sameTypeChildren.length - 1],
+    position: 'insert_after',
+    shouldRenumber: false,
+    newNodeType: newSpec.type,
+  };
+}
+
 /**
  * Resolve o alvo para comandos de acréscimo considerando cláusulas como "após o...", "antes do...",
- * "o seguinte art. 3º, renumerando-se...".
+ * "ao [pai] ... o seguinte [subdispositivo]", e "o seguinte art. 3º, renumerando-se...".
  */
 function resolveAdditionPlacement(
   currentAst: LegislativeNode[],
   header: string
-): { target: LegislativeNode; position: 'insert_before' | 'insert_after'; shouldRenumber: boolean } | null {
-  const hasRenumber = /\brenumerando-se\b/i.test(header);
-  const headerBeforeRenumber = header.split(/,?\s*\brenumerando-se\b/i)[0] ?? header;
+): AdditionPlacementResult | null {
+  const flatHeader = header.replace(/\s+/g, ' ').trim();
+  const { cleanedClause, hostArtKey } = extractHostArticleScope(flatHeader, currentAst);
+  const hasRenumber = /\brenumerando-se\b/i.test(cleanedClause);
+  const headerBeforeRenumber = cleanedClause.split(/,?\s*\brenumerando-se\b/i)[0] ?? cleanedClause;
 
   const beforeClause = headerBeforeRenumber.match(/\bantes\s+(?:d[oa]s?\s+)?(.+)/i);
   if (beforeClause) {
-    const anchor = resolveTargetNode(currentAst, beforeClause[1]);
+    const anchor = resolveTargetNode(currentAst, beforeClause[1], hostArtKey);
     if (anchor) {
       return {
         target: anchor,
@@ -411,7 +808,7 @@ function resolveAdditionPlacement(
 
   const afterClause = headerBeforeRenumber.match(/\bap[óo]s\s+(?:o|a|os|as)?\s*(.+)/i);
   if (afterClause) {
-    const anchor = resolveTargetNode(currentAst, afterClause[1]);
+    const anchor = resolveTargetNode(currentAst, afterClause[1], hostArtKey);
     if (anchor) {
       return {
         target: anchor,
@@ -421,7 +818,20 @@ function resolveAdditionPlacement(
     }
   }
 
-  const directTarget = resolveTargetNode(currentAst, headerBeforeRenumber);
+  const parentChildPlacement = resolveParentChildAddition(
+    currentAst,
+    headerBeforeRenumber,
+    hasRenumber,
+    hostArtKey
+  );
+  if (parentChildPlacement) {
+    if ('blocked' in parentChildPlacement) {
+      return null;
+    }
+    return parentChildPlacement;
+  }
+
+  const directTarget = resolveTargetNode(currentAst, headerBeforeRenumber, hostArtKey);
   if (directTarget) {
     if (hasRenumber || /\bo\s+seguinte\b/i.test(headerBeforeRenumber)) {
       // Ex.: "Inclua-se ... o seguinte art. 3º, renumerando-se o atual art. 3º como art. 4º"
@@ -445,7 +855,7 @@ function resolveAdditionPlacement(
   if (newArtMatch) {
     const num = parseInt(newArtMatch[1], 10);
     if (num > 1) {
-      const prev = resolveTargetNode(currentAst, `art. ${num - 1}`);
+      const prev = resolveTargetNode(currentAst, `art. ${num - 1}`, hostArtKey);
       if (prev) {
         return { target: prev, position: 'insert_after', shouldRenumber: false };
       }
@@ -721,33 +1131,50 @@ export function interpretAmendmentDeterministic(
   // 4. Acréscimo ou Nova Redação com corpo após ":"
   const colonIdx = findCommandColonIndex(trimmed);
   if (colonIdx > 0) {
-    const header = trimmed.slice(0, colonIdx);
+    const header = trimmed.slice(0, colonIdx).replace(/\s+/g, ' ').trim();
     const body = extractProposedBody(trimmed, colonIdx);
 
     if (/^(?:acrescentem?-se|incluam?-se|insiram?-se|adicionem?-se)\b/i.test(header) && body) {
       const placement = resolveAdditionPlacement(currentAst, header);
       if (placement) {
-        const { target, position, shouldRenumber } = placement;
-        let finalBody = body;
+        const { target, position, shouldRenumber, newNodeType } = placement;
+        const unwrapped = unwrapContextualCitationEnvelope(body, target.inAmendmentBlock);
+        let finalBody = unwrapped.text;
         let omissionNotice = '';
         if (!target.inAmendmentBlock) {
-          const stripped = stripOmissionMarkersForOwnNorm(body);
+          const stripped = stripOmissionMarkersForOwnNorm(finalBody);
           finalBody = stripped.cleanedText;
           if (stripped.removedOmissionLines > 0) {
             omissionNotice = ' Marcador de manutenção (".....") omitido no texto de norma nova.';
           }
+        } else if (unwrapped.unwrapped) {
+          omissionNotice = ' Linhas contextuais pontilhadas do bloco alterador removidas automaticamente.';
         }
+
+        const positionPhrase =
+          position === 'insert_first_child'
+            ? 'Dentro de'
+            : position === 'insert_before'
+              ? 'Antes de'
+              : 'Após';
+        const explainVerb =
+          position === 'insert_first_child'
+            ? 'inserir dentro de'
+            : position === 'insert_before'
+              ? 'inserir antes de'
+              : 'inserir após';
 
         const ops: ASTOperation[] = [
           {
             id: nextOpId(),
             type: position,
             targetNodeId: target.id,
-            targetDescription: `${position === 'insert_before' ? 'Antes de' : 'Após'} ${target.label || target.type}`,
+            targetDescription: `${positionPhrase} ${target.label || target.type}`,
+            newNodeType,
             newText: finalBody,
             proposedBy: 'deterministic',
             confidence: 0.88,
-            reason: `Acréscimo de dispositivo ${position === 'insert_before' ? 'antes de' : 'após'} ${target.label || target.type}.`,
+            reason: `Acréscimo de dispositivo ${explainVerb} ${target.label || target.type}.`,
           },
         ];
 
@@ -766,7 +1193,7 @@ export function interpretAmendmentDeterministic(
         return {
           operations: ops,
           confidence: 0.88,
-          explanation: `Comando aditivo identificado (${position === 'insert_before' ? 'inserir antes de' : 'inserir após'} ${target.label || target.type}${shouldRenumber ? ' com renumeração subsequente' : ''}).${omissionNotice}`,
+          explanation: `Comando aditivo identificado (${explainVerb} ${target.label || target.type}${shouldRenumber ? ' com renumeração subsequente' : ''}).${omissionNotice}`,
           requiresManualReview: false,
         };
       }
@@ -782,15 +1209,18 @@ export function interpretAmendmentDeterministic(
       const { targets, missingKeys } = resolveTargetNodes(currentAst, header);
       if (targets.length === 1 && missingKeys.length === 0) {
         const target = targets[0];
-        let finalBody = body;
+        const unwrapped = unwrapContextualCitationEnvelope(body, target.inAmendmentBlock);
+        let finalBody = unwrapped.text;
         let omissionNotice = '';
         if (!target.inAmendmentBlock) {
-          const stripped = stripOmissionMarkersForOwnNorm(body);
+          const stripped = stripOmissionMarkersForOwnNorm(finalBody);
           finalBody = stripped.cleanedText;
           if (stripped.removedOmissionLines > 0) {
             omissionNotice =
               ' Marcador de manutenção (".....") detectado como preservação dos desdobramentos existentes e omitido.';
           }
+        } else if (unwrapped.unwrapped) {
+          omissionNotice = ' Linhas contextuais pontilhadas do bloco alterador removidas automaticamente.';
         }
 
         return {

@@ -929,4 +929,250 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.`);
     );
     expect(serializeAst(twoSentenceExec.snapshot!.astAfter)).not.toContain('..');
   });
+
+  it('PL 3.630/2025: interpreta 100% offline acréscimos fora de ordem em bloco alterador com envelope pontilhado (V depois IV -> III, IV, V)', async () => {
+    const pl3630 = `PROJETO DE LEI Nº 3.630, DE 2025
+
+Altera a Lei nº 13.709, de 14 de agosto de 2018 (Lei Geral de Proteção de Dados Pessoais).
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º Esta Lei altera a Lei nº 13.709, de 14 de agosto de 2018.
+
+Art. 2º O art. 7º da Lei nº 13.709, de 14 de agosto de 2018, passa a vigorar com as seguintes alterações:
+“Art. 7º ..................................................................................
+...........................................................................................
+§ 8º O tratamento de dados pessoais de crianças e adolescentes observará:
+I – a verificação etária proporcional;
+II – a proibição de perfilamento comportamental;
+III – a transparência em linguagem acessível;
+..........................................................................................” (NR)
+
+Art. 3º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const subemenda1 = {
+      id: 'sub_1_pl3630',
+      label: 'Subemenda 1',
+      rawText: `Acrescente-se ao § 8º do art. 7º da Lei no 13.709, de 14 de agosto de 2018, proposto pelo art. 2º do Projeto de Lei no 3.630, de 2025, o seguinte inciso V:
+“Art. 7º .............................................................
+.....................................................................
+§ 8º ................................................................
+.....................................................................
+V – não exponha, em nenhuma hipótese, dados pessoais, inclusive por meio de imagens e áudios, de crianças e adolescentes.
+....................................................................”
+(NR)`,
+    };
+
+    const subemenda2 = {
+      id: 'sub_2_pl3630',
+      label: 'Subemenda 2',
+      rawText: `Acrescente-se ao § 8º do art. 7º da Lei nº 13.709, de 14 de agosto de 2018, proposto pelo art. 2º do Projeto de Lei nº 3.630, de 2025, o seguinte inciso IV:
+“Art. 7º .............................................................
+§ 8º ................................................................
+IV – o consentimento específico e em destaque de ao menos um dos pais ou do responsável legal;
+....................................................................” (NR)`,
+    };
+
+    let ast = parseLegislativeText(pl3630);
+
+    // Turno 1: insere inciso V após III (sem precisar de IA)
+    const interp1 = interpretAmendmentDeterministic(subemenda1.rawText, ast);
+    expect(interp1.requiresManualReview).toBe(false);
+    expect(interp1.operations).toHaveLength(1);
+    expect(interp1.operations[0].type).toBe('insert_after');
+    expect(interp1.operations[0].newNodeType).toBe('inciso');
+
+    const res1 = await executeTurn({
+      turnNumber: 1,
+      amendment: subemenda1,
+      currentAst: ast,
+      operations: interp1.operations,
+      interpreterMode: 'deterministic',
+    });
+    expect(res1.ok).toBe(true);
+    ast = res1.snapshot!.astAfter;
+
+    const textAfter1 = serializeAst(ast);
+    const idx3_t1 = textAfter1.indexOf('III – a transparência em linguagem acessível;');
+    const idx5_t1 = textAfter1.indexOf('V – não exponha, em nenhuma hipótese, dados pessoais');
+    expect(idx3_t1).toBeGreaterThan(-1);
+    expect(idx5_t1).toBeGreaterThan(idx3_t1);
+    expect(textAfter1.match(/\(NR\)/g)).toHaveLength(1);
+
+    // Turno 2: insere inciso IV entre III e V por ordem ordinal
+    const interp2 = interpretAmendmentDeterministic(subemenda2.rawText, ast);
+    expect(interp2.requiresManualReview).toBe(false);
+    expect(interp2.operations).toHaveLength(1);
+    expect(interp2.operations[0].type).toBe('insert_after');
+
+    const res2 = await executeTurn({
+      turnNumber: 2,
+      amendment: subemenda2,
+      currentAst: ast,
+      operations: interp2.operations,
+      interpreterMode: 'deterministic',
+    });
+    expect(res2.ok).toBe(true);
+    ast = res2.snapshot!.astAfter;
+
+    const finalText = serializeAst(ast);
+    const idxIII = finalText.indexOf('III – a transparência em linguagem acessível;');
+    const idxIV = finalText.indexOf('IV – o consentimento específico e em destaque');
+    const idxV = finalText.indexOf('V – não exponha, em nenhuma hipótese, dados pessoais');
+    expect(idxIII).toBeGreaterThan(-1);
+    expect(idxIV).toBeGreaterThan(idxIII);
+    expect(idxV).toBeGreaterThan(idxIV);
+    expect(finalText.match(/\(NR\)/g)).toHaveLength(1);
+
+    const report = await generateQualityReport({
+      initialText: pl3630,
+      finalAst: ast,
+      turns: [res1.snapshot!, res2.snapshot!],
+    });
+    expect(report.certificate.passed).toBe(true);
+    expect(report.certificate.externalWordsCount).toBe(0);
+    expect(report.findings.some((f) => f.ruleId === 'LC95-ART10-SEQ-INCISO')).toBe(false);
+  });
+
+  it('PL 3.272/2024 (Ordem B): interpreta 100% offline "Insira-se o seguinte § 4º no art. 10... na forma do art. 1º..."', async () => {
+    const pl3272 = `PROJETO DE LEI Nº 3.272, DE 2024
+Altera a Lei nº 10.826, de 22 de dezembro de 2003.
+O CONGRESSO NACIONAL decreta:
+Art. 1º A Lei nº 10.826, de 22 de dezembro de 2003, passa a vigorar com as seguintes alterações:
+“Art. 10. ............................................................................
+I – demonstrar a sua efetiva necessidade;
+§ 3º Aplicam-se as restrições regulamentares.” (NR)
+Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const emenda = {
+      id: 'pl3272_det',
+      label: 'Emenda 1',
+      rawText: `Insira-se o seguinte § 4º no art. 10 da Lei nº 10.826, de 22 de dezembro de 2003, na forma do art. 1º do Projeto de Lei nº 3.272, de 2024:
+“Art. 10. ...........................................................................
+...........................................................................................
+§ 4º Revogada a medida protetiva de urgência, cessará a autorização excepcional de porte de arma de fogo.” (NR)`,
+    };
+
+    const ast = parseLegislativeText(pl3272);
+    const interp = interpretAmendmentDeterministic(emenda.rawText, ast);
+    expect(interp.requiresManualReview).toBe(false);
+    expect(interp.operations).toHaveLength(1);
+    expect(interp.operations[0].type).toBe('insert_after');
+    expect(interp.operations[0].newNodeType).toBe('paragrafo');
+
+    const res = await executeTurn({
+      turnNumber: 1,
+      amendment: emenda,
+      currentAst: ast,
+      operations: interp.operations,
+      interpreterMode: 'deterministic',
+    });
+    expect(res.ok).toBe(true);
+    const finalText = serializeAst(res.snapshot!.astAfter);
+    expect(finalText).toContain('§ 3º Aplicam-se as restrições regulamentares.');
+    expect(finalText).not.toContain('Aplicam-se as restrições regulamentares.” (NR)');
+    expect(finalText).toContain('cessará a autorização excepcional de porte de arma de fogo.” (NR)');
+  });
+
+  it('suporta insert_first_child em pai sem filhos do mesmo tipo e Dê-se em bloco alterador com envelope pontilhado', async () => {
+    const bill = `PROJETO DE LEI Nº 10, DE 2026
+Altera a Lei nº 9.999, de 2000.
+O CONGRESSO NACIONAL decreta:
+Art. 1º A Lei nº 9.999, de 2000, passa a vigorar com as seguintes alterações:
+“Art. 5º .............................................................................
+§ 1º O regulamento definirá os requisitos do requerimento.” (NR)
+Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const addEmptyParent = {
+      id: 'add_first',
+      label: 'Emenda 1',
+      rawText: `Acrescente-se ao § 1º do art. 5º da Lei nº 9.999, de 2000, proposto pelo art. 1º do PL nº 10, de 2026, o seguinte inciso I:
+“Art. 5º .............................................................................
+§ 1º ................................................................................
+I – comprovação de residência atualizada.” (NR)`,
+    };
+
+    let ast = parseLegislativeText(bill);
+    const interpAdd = interpretAmendmentDeterministic(addEmptyParent.rawText, ast);
+    expect(interpAdd.requiresManualReview).toBe(false);
+    expect(interpAdd.operations[0].type).toBe('insert_first_child');
+
+    const resAdd = await executeTurn({
+      turnNumber: 1,
+      amendment: addEmptyParent,
+      currentAst: ast,
+      operations: interpAdd.operations,
+      interpreterMode: 'deterministic',
+    });
+    expect(resAdd.ok).toBe(true);
+    ast = resAdd.snapshot!.astAfter;
+    const afterAdd = serializeAst(ast);
+    expect(afterAdd).toContain('§ 1º O regulamento definirá os requisitos do requerimento.');
+    expect(afterAdd).toContain('I – comprovação de residência atualizada.” (NR)');
+    expect(afterAdd).not.toContain('requerimento.” (NR)');
+
+    const modEnvelope = {
+      id: 'mod_env',
+      label: 'Emenda 2',
+      rawText: `Dê-se ao inciso I do § 1º do art. 5º da Lei nº 9.999, de 2000, alterado pelo art. 1º do PL nº 10, de 2026, a seguinte redação:
+“Art. 5º .............................................................................
+§ 1º ................................................................................
+I – comprovação de residência atualizada por documento idôneo.” (NR)`,
+    };
+
+    const interpMod = interpretAmendmentDeterministic(modEnvelope.rawText, ast);
+    expect(interpMod.requiresManualReview).toBe(false);
+    expect(interpMod.operations[0].type).toBe('replace_node');
+
+    const resMod = await executeTurn({
+      turnNumber: 2,
+      amendment: modEnvelope,
+      currentAst: ast,
+      operations: interpMod.operations,
+      interpreterMode: 'deterministic',
+    });
+    expect(resMod.ok).toBe(true);
+    const afterMod = serializeAst(resMod.snapshot!.astAfter);
+    expect(afterMod).toContain('I – comprovação de residência atualizada por documento idôneo.” (NR)');
+    expect(afterMod.match(/\(NR\)/g)).toHaveLength(1);
+  });
+
+  it('guardrails anti-monstro: bloqueia colisão ordinal sem renumeração e desambigua artigos hospedeiros', () => {
+    const dualHostBill = `PROJETO DE LEI Nº 50, DE 2026
+Altera duas leis distintas.
+O CONGRESSO NACIONAL decreta:
+Art. 1º A Lei nº 1.111, de 1990, passa a vigorar com a seguinte alteração:
+“Art. 7º ..............................................................................
+§ 1º Regra da primeira lei:
+I – requisito alfa;
+II – requisito beta.” (NR)
+Art. 2º A Lei nº 2.222, de 2000, passa a vigorar com a seguinte alteração:
+“Art. 7º ..............................................................................
+§ 1º Regra da segunda lei:
+I – critério gama;
+II – critério delta.” (NR)
+Art. 3º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const ast = parseLegislativeText(dualHostBill);
+
+    // 1. Colisão ordinal: tentar inserir inciso II quando II já existe sem renumerando-se deve ir para revisão manual
+    const collisionCmd = `Acrescente-se ao § 1º do art. 7º da Lei nº 2.222, de 2000, proposto pelo art. 2º do PL nº 50, de 2026, o seguinte inciso II:
+“Art. 7º ..............................................................................
+§ 1º .................................................................................
+II – critério duplicado.” (NR)`;
+    const collisionInterp = interpretAmendmentDeterministic(collisionCmd, ast);
+    expect(collisionInterp.requiresManualReview).toBe(true);
+    expect(collisionInterp.operations).toHaveLength(0);
+
+    // 2. Desambiguação de artigo hospedeiro: "proposto pelo art. 2º" deve mirar art.2.alt.art.7, nunca art.1.alt.art.7
+    const scopedCmd = `Acrescente-se ao § 1º do art. 7º da Lei nº 2.222, de 2000, proposto pelo art. 2º do PL nº 50, de 2026, o seguinte inciso III:
+“Art. 7º ..............................................................................
+§ 1º .................................................................................
+III – critério épsilon.” (NR)`;
+    const scopedInterp = interpretAmendmentDeterministic(scopedCmd, ast);
+    expect(scopedInterp.requiresManualReview).toBe(false);
+    expect(scopedInterp.operations).toHaveLength(1);
+    const targetNode = flattenAst(ast).find((n) => n.id === scopedInterp.operations[0].targetNodeId);
+    expect(targetNode?.normalizedKey).toBe('art.2.alt.art.7.par.1.inc.II');
+  });
 });

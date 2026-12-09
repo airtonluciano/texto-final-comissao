@@ -245,7 +245,9 @@ export async function executeTurn(params: {
         }
       }
 
-      target.hasNR = /\(NR\)\s*["”']?$/.test(target.text);
+      target.hasNR =
+        /\(NR\)\s*["”']?$/.test(target.text) ||
+        Boolean(target.quoteSuffix && /\(NR\)/.test(target.quoteSuffix));
       target.provenance.push({
         sourceType: 'amendment',
         sourceId: amendment.id,
@@ -426,6 +428,15 @@ export async function executeTurn(params: {
               `Fechamento do bloco alterador (aspas e "(NR)") transferido de ${refNode.label || refNode.type} para o novo dispositivo final (${lastInserted.label || lastInserted.type}).`
             );
           }
+        } else {
+          for (const n of flattenAst(parsedNew)) {
+            n.quoteSuffix = undefined;
+            n.text = n.text
+              .replace(/\s*["”']?\s*\(NR\)\s*["”']?$/g, '')
+              .replace(/\s*["”']$/, '')
+              .trimEnd();
+            n.hasNR = false;
+          }
         }
       } else if (refNode.inAmendmentBlock) {
         // Se inserido em posição intermediária do bloco alterador, garante que não feche aspas antes do último dispositivo
@@ -511,11 +522,72 @@ export async function executeTurn(params: {
       // Parágrafos adicionados a um artigo com incisos ficam após os incisos do caput
       let insertIdx = 0;
       if (parsedNew[0]?.type === 'paragrafo' && parent.type === 'artigo') {
-        while (
-          insertIdx < parent.children.length &&
-          parent.children[insertIdx].type === 'inciso'
-        ) {
-          insertIdx += 1;
+        let lastIncisoIdx = -1;
+        for (let idx = 0; idx < parent.children.length; idx++) {
+          if (parent.children[idx].type === 'inciso') {
+            lastIncisoIdx = idx;
+          }
+        }
+        if (lastIncisoIdx >= 0) {
+          insertIdx = lastIncisoIdx + 1;
+        }
+      }
+
+      if (parent.inAmendmentBlock) {
+        const hadParentClosure =
+          parent.children.length === 0 &&
+          Boolean(parent.quoteSuffix || /\s*\(NR\)\s*$/.test(parent.text));
+        if (hadParentClosure) {
+          const hadSuffix = parent.quoteSuffix;
+          const hadInlineNR = /\s*\(NR\)\s*$/.test(parent.text);
+          const beforeParent = formatNodeLine(parent);
+          parent.quoteSuffix = undefined;
+          parent.text = parent.text.replace(/\s*\(NR\)\s*$/, '').trimEnd();
+          parent.hasNR = false;
+          const afterParent = formatNodeLine(parent);
+          diffs.push({
+            nodeId: parent.id,
+            nodeLabel: `${parent.label || parent.type} (fechamento de bloco movido)`,
+            action: 'modified',
+            beforeText: beforeParent,
+            afterText: afterParent,
+            wordDiff: computeWordDiff(beforeParent, afterParent),
+          });
+
+          const flatInserted = flattenAst(parsedNew);
+          const lastInserted =
+            [...flatInserted]
+              .reverse()
+              .find((n) => n.type !== 'bloco_alteracao' && n.text.trim().length > 0) ??
+            flatInserted[flatInserted.length - 1];
+
+          if (lastInserted) {
+            lastInserted.quoteSuffix = undefined;
+            lastInserted.text = lastInserted.text
+              .replace(/\s*["”']?\s*\(NR\)\s*["”']?$/g, '')
+              .replace(/\s*["”']$/, '')
+              .trimEnd();
+            if (hadInlineNR) {
+              lastInserted.text = `${lastInserted.text} (NR)`;
+              lastInserted.quoteSuffix = hadSuffix ?? '”';
+              lastInserted.hasNR = true;
+            } else if (hadSuffix) {
+              lastInserted.quoteSuffix = hadSuffix;
+              lastInserted.hasNR = /\(NR\)/.test(hadSuffix);
+            }
+            autoNotes.push(
+              `Fechamento do bloco alterador (aspas e "(NR)") transferido de ${parent.label || parent.type} para o novo dispositivo final (${lastInserted.label || lastInserted.type}).`
+            );
+          }
+        } else {
+          for (const n of flattenAst(parsedNew)) {
+            n.quoteSuffix = undefined;
+            n.text = n.text
+              .replace(/\s*["”']?\s*\(NR\)\s*["”']?$/g, '')
+              .replace(/\s*["”']$/, '')
+              .trimEnd();
+            n.hasNR = false;
+          }
         }
       }
 
