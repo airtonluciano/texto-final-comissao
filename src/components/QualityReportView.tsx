@@ -70,7 +70,7 @@ export const QualityReportView: React.FC<Props> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const [layerFilter, setLayerFilter] = useState<'all' | AuditLayer>('all');
-  const [severityFilter, setSeverityFilter] = useState<'all' | 'error' | 'warning' | 'ok'>('all');
+  const [severityFilter, setSeverityFilter] = useState<'all' | 'issues' | 'error' | 'warning' | 'ok'>('all');
 
   const [activeMechPreview, setActiveMechPreview] = useState<MechanicalFixProposal | null>(null);
   const [activeManualEdit, setActiveManualEdit] = useState<{
@@ -184,6 +184,9 @@ export const QualityReportView: React.FC<Props> = ({
 
   const filteredFindings = (report?.findings ?? []).filter((f) => {
     if (layerFilter !== 'all' && f.layer !== layerFilter) return false;
+    if (severityFilter === 'issues') {
+      return f.severity === 'error' || f.severity === 'warning';
+    }
     if (severityFilter !== 'all' && f.severity !== severityFilter) return false;
     return true;
   });
@@ -448,11 +451,14 @@ export const QualityReportView: React.FC<Props> = ({
                 <select
                   value={severityFilter}
                   onChange={(e) =>
-                    setSeverityFilter(e.target.value as 'all' | 'error' | 'warning' | 'ok')
+                    setSeverityFilter(
+                      e.target.value as 'all' | 'issues' | 'error' | 'warning' | 'ok'
+                    )
                   }
                   style={{ width: 'auto' }}
                 >
                   <option value="all">Todas severidades</option>
+                  <option value="issues">Alertas &amp; Erros</option>
                   <option value="error">Somente Erros</option>
                   <option value="warning">Somente Alertas</option>
                   <option value="ok">Somente OK</option>
