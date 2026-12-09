@@ -23,8 +23,8 @@ import {
   MechanicalFixProposal,
   QualityReport,
 } from '../core/ast/types';
-import { findNodeByIdOrKey } from '../core/ast/parser';
-import { serializeAst } from '../core/ast/serializer';
+import { findNodeByIdOrKey, flattenAst } from '../core/ast/parser';
+import { formatNodeLine, serializeAst } from '../core/ast/serializer';
 import {
   applyManualNodeEdit,
   applyMechanicalFix,
@@ -43,6 +43,20 @@ interface Props {
   onRevertAllFinalRevisions: () => void;
   onDismissAlert: (record: DismissedAlertRecord) => void;
   onRestoreDismissedAlert: (findingKey: string) => void;
+}
+
+function getPrintNodeClass(node: LegislativeNode): string {
+  if (
+    node.type === 'parte' ||
+    node.type === 'livro' ||
+    node.type === 'titulo' ||
+    node.type === 'capitulo' ||
+    node.type === 'secao' ||
+    node.type === 'subsecao'
+  ) {
+    return 'print-node print-node-heading';
+  }
+  return `print-node print-node-${node.type}`;
 }
 
 export const QualityReportView: React.FC<Props> = ({
@@ -67,6 +81,7 @@ export const QualityReportView: React.FC<Props> = ({
   } | null>(null);
 
   const finalText = serializeAst(session.currentAst);
+  const flatFinalNodes = useMemo(() => flattenAst(session.currentAst), [session.currentAst]);
   const safeSlug = (session.title || 'proposicao-consolidada')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -117,6 +132,21 @@ export const QualityReportView: React.FC<Props> = ({
       type: 'application/json;charset=utf-8',
     });
     triggerFileDownload(blob, `${safeSlug}-sessao.json`);
+  };
+
+  const handlePrintMode = (mode: 'text' | 'report') => {
+    const body = document.body;
+    const className = mode === 'text' ? 'print-mode-text' : 'print-mode-report';
+    body.classList.remove('print-mode-text', 'print-mode-report');
+    body.classList.add(className);
+
+    const cleanup = () => {
+      body.classList.remove('print-mode-text', 'print-mode-report');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+    setTimeout(cleanup, 1500);
   };
 
   const handleOpenManualEdit = (finding: AuditFinding) => {
@@ -178,8 +208,17 @@ export const QualityReportView: React.FC<Props> = ({
 
   return (
     <div className="grid-2">
+      {/* Versão dedicada para impressão / PDF limpa apenas do Texto Final (LC 95/1998) */}
+      <div className="print-final-text-doc" aria-hidden="true">
+        {flatFinalNodes.map((node) => (
+          <p key={`print-${node.id}`} className={getPrintNodeClass(node)}>
+            {formatNodeLine(node)}
+          </p>
+        ))}
+      </div>
+
       {/* Coluna Esquerda: Texto Final Consolidado */}
-      <div className="card">
+      <div className="card print-col-text">
         <div className="card-header">
           <h2>
             <FileText size={18} /> Texto Final Consolidado
@@ -197,8 +236,8 @@ export const QualityReportView: React.FC<Props> = ({
             <button type="button" className="btn btn-sm" onClick={handleExportSessionJson}>
               <Download size={14} /> Sessão .json
             </button>
-            <button type="button" className="btn btn-sm" onClick={() => window.print()}>
-              <Printer size={14} /> Imprimir / PDF
+            <button type="button" className="btn btn-sm" onClick={() => handlePrintMode('text')}>
+              <Printer size={14} /> PDF / Imprimir Texto Final
             </button>
           </div>
         </div>
@@ -207,14 +246,32 @@ export const QualityReportView: React.FC<Props> = ({
       </div>
 
       {/* Coluna Direita: Relatório de Qualidade em 3 Camadas + Revisão Final */}
-      <div>
+      <div className="print-col-report">
         {report && (
           <>
+            <div className="print-report-header">
+              <h2 style={{ margin: '0 0 0.25rem 0' }}>
+                Relatório de Qualidade Formal e Integridade Verbatim (LC nº 95/1998)
+              </h2>
+              <div style={{ fontSize: '0.88rem', color: '#475569' }}>
+                <strong>Proposição:</strong> {session.title || 'Proposição Legislativa'} ·{' '}
+                <strong>Gerado em:</strong>{' '}
+                {new Date(report.certificate.generatedAt).toLocaleString('pt-BR')}
+              </div>
+            </div>
+
             <div className="card" style={{ marginBottom: '1rem' }}>
               <div className="card-header">
                 <h2>
                   <ShieldCheck size={18} /> Registro de Qualidade Formal (LC nº 95/1998)
                 </h2>
+                <button
+                  type="button"
+                  className="btn btn-sm no-print"
+                  onClick={() => handlePrintMode('report')}
+                >
+                  <Printer size={14} /> PDF / Imprimir Relatório
+                </button>
               </div>
 
               <div className="score-ring" style={{ marginBottom: '0.9rem' }}>
@@ -402,7 +459,7 @@ export const QualityReportView: React.FC<Props> = ({
                 </select>
               </div>
 
-              <div style={{ maxHeight: 520, overflowY: 'auto' }}>
+              <div className="findings-scroll" style={{ maxHeight: 520, overflowY: 'auto' }}>
                 {filteredFindings.map((f, idx) => {
                   const findingKey = f.findingKey ?? buildFindingKey(f);
                   const mechProposal =

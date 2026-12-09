@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyRound, Lock, ShieldAlert, Trash2, Unlock, X } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Lock, ShieldAlert, Trash2, Unlock, X } from 'lucide-react';
 import { LlmConfig, LlmProviderType } from '../core/ast/types';
 import {
   clearEncryptedVault,
@@ -16,6 +16,17 @@ interface Props {
   onClose: () => void;
 }
 
+const ANTI_AUTOFILL_PROPS = {
+  autoComplete: 'off',
+  spellCheck: false,
+  autoCorrect: 'off',
+  autoCapitalize: 'off',
+  'data-lpignore': 'true',
+  'data-1p-ignore': 'true',
+  'data-bwignore': 'true',
+  'data-form-type': 'other',
+} as const;
+
 export const LlmSettingsModal: React.FC<Props> = ({
   config,
   activeApiKey,
@@ -28,6 +39,7 @@ export const LlmSettingsModal: React.FC<Props> = ({
   const [model, setModel] = useState(config.model);
   const [baseUrl, setBaseUrl] = useState(config.baseUrl ?? 'https://api.openai.com/v1');
   const [apiKey, setApiKey] = useState(activeApiKey);
+  const [showApiKey, setShowApiKey] = useState(false);
 
   // Proteção opcional com PIN (AES-GCM 256-bit)
   const [persistWithPin, setPersistWithPin] = useState(false);
@@ -70,8 +82,7 @@ export const LlmSettingsModal: React.FC<Props> = ({
     setStatusMsg({ kind: 'ok', text: 'Cofre cifrado removido deste navegador.' });
   };
 
-  const handleApply = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleApply = async () => {
     setStatusMsg(null);
 
     if (enabled && persistWithPin) {
@@ -140,14 +151,18 @@ export const LlmSettingsModal: React.FC<Props> = ({
         {vaultExists && !apiKey && (
           <div className="card" style={{ marginBottom: '0.9rem', background: '#f8fafc' }}>
             <div className="field-group" style={{ marginBottom: '0.5rem' }}>
-              <label>Desbloquear chave cifrada salva neste navegador (AES-GCM)</label>
+              <label htmlFor="byok-unlock-pin">Desbloquear chave cifrada salva neste navegador (AES-GCM)</label>
               <div className="row-gap">
                 <input
-                  type="password"
+                  id="byok-unlock-pin"
+                  name="byok-unlock-pin"
+                  type="text"
+                  className="secret-input"
                   placeholder="Digite seu PIN"
                   value={unlockPin}
                   onChange={(e) => setUnlockPin(e.target.value)}
                   style={{ flex: 1 }}
+                  {...ANTI_AUTOFILL_PROPS}
                 />
                 <button type="button" className="btn btn-accent btn-sm" onClick={handleUnlockVault}>
                   <Unlock size={14} /> Desbloquear
@@ -160,7 +175,8 @@ export const LlmSettingsModal: React.FC<Props> = ({
           </div>
         )}
 
-        <form onSubmit={handleApply}>
+        {/* Sem <form> nem type="submit" para impedir que o gerenciador de senhas do navegador capture modelo + API key */}
+        <div>
           <div className="field-group">
             <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
               <input
@@ -190,38 +206,58 @@ export const LlmSettingsModal: React.FC<Props> = ({
 
               {provider === 'openai_compatible' && (
                 <div className="field-group">
-                  <label htmlFor="llm-baseurl">URL Base do Endpoint</label>
+                  <label htmlFor="byok-endpoint-url">URL Base do Endpoint</label>
                   <input
-                    id="llm-baseurl"
+                    id="byok-endpoint-url"
+                    name="byok-endpoint-url"
                     type="text"
                     value={baseUrl}
                     onChange={(e) => setBaseUrl(e.target.value)}
                     placeholder="https://api.openai.com/v1 ou http://localhost:11434/v1"
+                    {...ANTI_AUTOFILL_PROPS}
                   />
                 </div>
               )}
 
               <div className="field-group">
-                <label htmlFor="llm-model">Modelo</label>
+                <label htmlFor="byok-model-id">Modelo</label>
                 <input
-                  id="llm-model"
+                  id="byok-model-id"
+                  name="byok-model-id"
                   type="text"
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
                   placeholder={provider === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini'}
+                  {...ANTI_AUTOFILL_PROPS}
                 />
               </div>
 
               <div className="field-group">
-                <label htmlFor="llm-apikey">API Key (mantida apenas em memória RAM por padrão)</label>
-                <input
-                  id="llm-apikey"
-                  type="password"
-                  autoComplete="off"
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  placeholder="Cole sua chave de API (opcional para Ollama local)"
-                />
+                <label htmlFor="byok-session-token">
+                  API Key (mantida apenas em memória RAM por padrão)
+                </label>
+                <div className="row-gap">
+                  <input
+                    id="byok-session-token"
+                    name="byok-session-token"
+                    type="text"
+                    className={showApiKey ? 'mono' : 'secret-input'}
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    placeholder="Cole sua chave de API (opcional para Ollama local)"
+                    style={{ flex: 1 }}
+                    {...ANTI_AUTOFILL_PROPS}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setShowApiKey((v) => !v)}
+                    aria-label={showApiKey ? 'Ocultar chave' : 'Mostrar chave'}
+                    title={showApiKey ? 'Ocultar chave' : 'Mostrar chave'}
+                  >
+                    {showApiKey ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
               </div>
 
               <div className="field-group" style={{ background: '#f8fafc', padding: '0.65rem', borderRadius: 8 }}>
@@ -238,11 +274,15 @@ export const LlmSettingsModal: React.FC<Props> = ({
                 </div>
                 {persistWithPin && (
                   <input
-                    type="password"
+                    id="byok-vault-pin"
+                    name="byok-vault-pin"
+                    type="text"
+                    className="secret-input"
                     placeholder="Defina um PIN (mín. 4 caracteres)"
                     value={pin}
                     onChange={(e) => setPin(e.target.value)}
                     style={{ marginTop: '0.45rem' }}
+                    {...ANTI_AUTOFILL_PROPS}
                   />
                 )}
               </div>
@@ -265,12 +305,12 @@ export const LlmSettingsModal: React.FC<Props> = ({
               <button type="button" className="btn" onClick={onClose}>
                 Cancelar
               </button>
-              <button type="submit" className="btn btn-primary">
+              <button type="button" className="btn btn-primary" onClick={handleApply}>
                 Aplicar configuração
               </button>
             </div>
           </div>
-        </form>
+        </div>
       </div>
     </div>
   );

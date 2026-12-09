@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   FileCheck2,
   FileInput,
+  FilePlus2,
   KeyRound,
   Layers,
   Scale,
@@ -25,7 +26,7 @@ import {
   resetParserIdCounter,
 } from './core/ast/parser';
 import { generateQualityReport } from './core/auditor/lc95Auditor';
-import { loadSessionOffline, saveSessionOffline } from './io/storage';
+import { clearSessionOffline, loadSessionOffline, saveSessionOffline } from './io/storage';
 import { DemoCase } from './data/demoSamples';
 import { IntakeView } from './components/IntakeView';
 import { TurnWorkbench } from './components/TurnWorkbench';
@@ -276,6 +277,28 @@ export const App: React.FC = () => {
     setLlmConfig((prev) => ({ ...prev, enabled: false }));
   };
 
+  const handleNewProject = () => {
+    const hasContent = Boolean(
+      initialText.trim() || amendments.length > 0 || session
+    );
+    if (
+      hasContent &&
+      !window.confirm(
+        'Deseja limpar o projeto atual (texto inicial, emendas e turnos) e iniciar uma nova consolidação? Sua configuração de LLM em memória será mantida.'
+      )
+    ) {
+      return;
+    }
+    void clearSessionOffline();
+    setTitle('');
+    setInitialText('');
+    setAmendments([]);
+    setSession(null);
+    setReport(null);
+    setAllowedRenumberedLabels([]);
+    setStep('intake');
+  };
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -345,6 +368,16 @@ export const App: React.FC = () => {
           onClick={() => setStep('report')}
         >
           <FileCheck2 size={15} /> 3. Texto Final &amp; Qualidade LC 95/98
+        </button>
+
+        <button
+          type="button"
+          className="btn btn-sm"
+          style={{ marginLeft: 'auto' }}
+          onClick={handleNewProject}
+          title="Limpar proposição e emendas atuais para iniciar um novo projeto"
+        >
+          <FilePlus2 size={14} /> Novo Projeto
         </button>
       </nav>
 
