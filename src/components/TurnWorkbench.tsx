@@ -19,6 +19,7 @@ import {
   ASTOperation,
   LegislativeNode,
   LlmConfig,
+  NodeDiff,
   OperationType,
   TurnSnapshot,
 } from '../core/ast/types';
@@ -27,6 +28,36 @@ import { verifyOperationsVerbatim } from '../core/verbatim/verbatimLock';
 import { interpretAmendmentDeterministic } from '../core/interpreter/deterministicInterpreter';
 import { interpretAmendmentWithLlm } from '../core/interpreter/llmInterpreter';
 import { executeTurn } from '../core/engine/turnEngine';
+
+const OPERATION_TYPE_LABELS: Record<OperationType, string> = {
+  replace_node: 'Nova redação',
+  replace_substring: 'Substituir trecho',
+  insert_after: 'Inserir após',
+  insert_before: 'Inserir antes',
+  delete_node: 'Suprimir',
+  renumber_siblings: 'Renumerar',
+  adjust_reference: 'Ajustar remissão',
+  mark_prejudicada: 'Prejudicada',
+};
+
+const DIFF_ACTION_LABELS: Record<NodeDiff['action'], string> = {
+  added: 'Adicionado',
+  removed: 'Suprimido',
+  modified: 'Alterado',
+  renumbered: 'Renumerado',
+};
+
+const TURN_STATUS_LABELS: Record<TurnSnapshot['status'], string> = {
+  applied: 'Aplicado',
+  prejudicada: 'Prejudicada',
+  skipped: 'Ignorado',
+};
+
+const INTERPRETER_MODE_LABELS: Record<'deterministic' | 'llm_byok' | 'manual', string> = {
+  deterministic: 'determinístico',
+  llm_byok: 'LLM',
+  manual: 'manual',
+};
 
 interface Props {
   currentAst: LegislativeNode[];
@@ -336,7 +367,7 @@ export const TurnWorkbench: React.FC<Props> = ({
                   <Cpu size={16} style={{ flexShrink: 0, marginTop: 2 }} />
                 )}
                 <div>
-                  <strong>Interpretador ({interpreterMode}):</strong> {explanation}
+                  <strong>Interpretador ({INTERPRETER_MODE_LABELS[interpreterMode]}):</strong> {explanation}
                 </div>
               </div>
             )}
@@ -358,7 +389,7 @@ export const TurnWorkbench: React.FC<Props> = ({
                       <div className="amendment-item-head" style={{ marginBottom: 0 }}>
                         <span style={{ fontSize: '0.83rem' }}>
                           <span className="badge badge-info" style={{ marginRight: 6 }}>
-                            {op.type}
+                            {OPERATION_TYPE_LABELS[op.type]}
                           </span>
                           <strong>{op.targetDescription || op.targetNodeId || '—'}</strong>
                         </span>
@@ -518,7 +549,7 @@ export const TurnWorkbench: React.FC<Props> = ({
                       t.status === 'applied' ? 'badge-ok' : 'badge-warn'
                     }`}
                   >
-                    {t.status}
+                    {TURN_STATUS_LABELS[t.status]}
                   </span>
                   <div className="help-text">
                     {t.diffs.length} alteração(ões)
@@ -657,7 +688,7 @@ export const TurnWorkbench: React.FC<Props> = ({
                             : 'badge-info'
                       }`}
                     >
-                      {d.action}
+                      {DIFF_ACTION_LABELS[d.action]}
                     </span>{' '}
                     <strong>{d.nodeLabel}</strong>
                   </div>
