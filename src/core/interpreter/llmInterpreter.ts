@@ -1,5 +1,5 @@
 import { ASTOperation, LegislativeNode, LlmConfig } from '../ast/types';
-import { flattenAst } from '../ast/parser';
+import { findNodeByIdOrKey, flattenAst } from '../ast/parser';
 import { verifyOperationsVerbatim } from '../verbatim/verbatimLock';
 import { InterpretationResult } from './deterministicInterpreter';
 
@@ -16,7 +16,7 @@ REGRA ABSOLUTA E INVIOLÁVEL:
 - Marcadores de manutenção/omissão em linha própria (ex.: ".....", "...................................", "…"):
   * Se o dispositivo-alvo NÃO tiver a marcação [ART12_ALTERACAO] (proposição de norma nova), NUNCA inclua essas linhas pontilhadas em "newText", pois elas apenas sinalizam a manutenção dos desdobramentos existentes (como parágrafos ou incisos não alterados pela emenda). Não remova reticências no meio de frases.
   * Se o dispositivo-alvo TIVER a marcação [ART12_ALTERACAO] (alteração de lei vigente sob o art. 12), preserve os marcadores conforme constam na emenda.
-- Todo texto colocado em "targetSubstring" DEVE ser cópia literal de um trecho existente no dispositivo-alvo da proposição.
+- Todo texto colocado em "targetSubstring" DEVE ser cópia literal de um trecho existente no dispositivo-alvo da proposição. Ao suprimir expressão com "replacementSubstring": "", copie apenas o trecho exato citado na emenda (sem englobar o ponto final "." ou ";" de encerramento da frase, salvo se constar explicitamente dentro das aspas da emenda).
 - Se a emenda mandar expressamente incluir um dispositivo em posição ocupada e "renumerando-se" os subsequentes (apenas quando o alvo NÃO tiver [ART12_ALTERACAO]), emita "insert_before" no alvo seguido de uma operação "renumber_siblings" no mesmo alvo.
 - Se a emenda tentar alterar um dispositivo que já não existe na AST atual, retorne uma única operação com type "mark_prejudicada".
 - Responda EXCLUSIVAMENTE com um objeto JSON válido no formato:
@@ -148,19 +148,27 @@ export async function interpretAmendmentWithLlm(
     const parsed = parseJsonFromLlm(raw);
     const rawOps = Array.isArray(parsed.operations) ? parsed.operations : [];
 
-    const operations: ASTOperation[] = rawOps.map((item, idx) => ({
-      id: `op_llm_${attempt}_${idx + 1}`,
-      type: item.type as ASTOperation['type'],
-      targetNodeId: typeof item.targetNodeId === 'string' ? item.targetNodeId : undefined,
-      newText: typeof item.newText === 'string' ? item.newText : undefined,
-      newLabel: typeof item.newLabel === 'string' ? item.newLabel : undefined,
-      targetSubstring: typeof item.targetSubstring === 'string' ? item.targetSubstring : undefined,
-      replacementSubstring:
-        typeof item.replacementSubstring === 'string' ? item.replacementSubstring : undefined,
-      reason: typeof item.reason === 'string' ? item.reason : undefined,
-      proposedBy: 'llm_byok',
-      confidence: 0.9,
-    }));
+    const operations: ASTOperation[] = rawOps.map((item, idx) => {
+      const targetNodeId = typeof item.targetNodeId === 'string' ? item.targetNodeId : undefined;
+      const resolvedTarget = targetNodeId ? findNodeByIdOrKey(currentAst, targetNodeId) : null;
+      return {
+        id: `op_llm_${attempt}_${idx + 1}`,
+        type: item.type as ASTOperation['type'],
+        targetNodeId,
+        targetDescription: resolvedTarget
+          ? resolvedTarget.label || resolvedTarget.type
+          : undefined,
+        newText: typeof item.newText === 'string' ? item.newText : undefined,
+        newLabel: typeof item.newLabel === 'string' ? item.newLabel : undefined,
+        targetSubstring:
+          typeof item.targetSubstring === 'string' ? item.targetSubstring : undefined,
+        replacementSubstring:
+          typeof item.replacementSubstring === 'string' ? item.replacementSubstring : undefined,
+        reason: typeof item.reason === 'string' ? item.reason : undefined,
+        proposedBy: 'llm_byok',
+        confidence: 0.9,
+      };
+    });
 
     const check = verifyOperationsVerbatim(operations, amendmentRawText, currentAst);
     if (check.valid) {

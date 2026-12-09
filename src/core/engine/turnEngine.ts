@@ -271,10 +271,20 @@ export async function executeTurn(params: {
       const beforeFormatted = formatNodeLine(target);
       const rep = op.replacementSubstring ?? '';
       let left = target.text.slice(0, matchSpan.startOffset);
-      const right = target.text.slice(matchSpan.endOffset);
+      let right = target.text.slice(matchSpan.endOffset);
       // Limpa vírgula/espaço órfãos na junção apenas quando suprimindo uma expressão inteira
-      if (rep === '' && /,\s*$/.test(left) && /^\s*[.;:,]/.test(right)) {
-        left = left.replace(/,\s*$/, '');
+      if (rep === '') {
+        const removedTerminalPunct = matchSpan.matchedText.trimEnd().match(/([.;])$/)?.[1] ?? '';
+        if (right.trim() === '' && removedTerminalPunct && left.trim().length > 0) {
+          left = left.replace(/[,;:\s]+$/, '');
+          if (!/[.!?]$/.test(left)) {
+            right = removedTerminalPunct;
+          }
+        } else if (/,\s*$/.test(left) && /^\s*[.;:,]/.test(right)) {
+          left = left.replace(/,\s*$/, '');
+        } else if (right.trim() === '' && /,\s*$/.test(left)) {
+          left = left.replace(/,\s*$/, '');
+        }
       }
       const joined =
         rep === ''

@@ -865,5 +865,68 @@ Art. 4º Esta Lei entra em vigor na data de sua publicação.`;
     );
     expect(malformedExpr.requiresManualReview).toBe(true);
     expect(malformedExpr.operations).toHaveLength(0);
+
+    // Simulação do caso vindo via LLM em que targetSubstring englobou espaço + ponto final (" e dá outras providências.")
+    const ementaNode = flattenAst(ast).find((n) => n.type === 'ementa')!;
+    const llmPeriodExec = await executeTurn({
+      turnNumber: 1,
+      amendment: emenda2,
+      currentAst: ast,
+      operations: [
+        {
+          id: 'op_llm_ementa_period',
+          type: 'replace_substring',
+          targetNodeId: ementaNode.id,
+          targetSubstring: ' e dá outras providências.',
+          replacementSubstring: '',
+          proposedBy: 'llm_byok',
+        },
+      ],
+      interpreterMode: 'llm_byok',
+    });
+    expect(llmPeriodExec.ok).toBe(true);
+    const llmSerialized = serializeAst(llmPeriodExec.snapshot!.astAfter);
+    expect(llmSerialized).toContain(
+      'Institui o Dia Nacional de Valorização e Reconhecimento do Serviço Social do Comércio (Sesc) e do Serviço Nacional de Aprendizagem Comercial (Senac).'
+    );
+    expect(llmSerialized).not.toContain('(Senac),');
+    expect(llmSerialized).not.toContain('..');
+
+    // Suprimir frase inteira após ponto não deve duplicar o ponto final
+    const twoSentenceAst = parseLegislativeText(`PROJETO DE LEI Nº 1, DE 2026
+
+Ementa teste.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º Fica criado o fundo. O prazo é dez dias.
+
+Art. 2º Esta Lei entra em vigor na data de sua publicação.`);
+    const art1Two = flattenAst(twoSentenceAst).find((n) => n.normalizedKey === 'art.1')!;
+    const twoSentenceExec = await executeTurn({
+      turnNumber: 1,
+      amendment: {
+        id: 'e-sent',
+        label: 'E-sent',
+        rawText: 'Suprima-se do art. 1º a frase "O prazo é dez dias.".',
+      },
+      currentAst: twoSentenceAst,
+      operations: [
+        {
+          id: 'op_sent_del',
+          type: 'replace_substring',
+          targetNodeId: art1Two.id,
+          targetSubstring: ' O prazo é dez dias.',
+          replacementSubstring: '',
+          proposedBy: 'llm_byok',
+        },
+      ],
+      interpreterMode: 'llm_byok',
+    });
+    expect(twoSentenceExec.ok).toBe(true);
+    expect(serializeAst(twoSentenceExec.snapshot!.astAfter)).toContain(
+      'Art. 1º Fica criado o fundo.\n'
+    );
+    expect(serializeAst(twoSentenceExec.snapshot!.astAfter)).not.toContain('..');
   });
 });
