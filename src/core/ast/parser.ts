@@ -265,13 +265,14 @@ const HEADING_TYPES = new Set<NodeType>([
 export function parseLegislativeText(
   rawText: string,
   sourceId = 'initial',
-  turnNumber = 0
+  turnNumber = 0,
+  options?: { assumeNormativeContext?: boolean }
 ): LegislativeNode[] {
   const normalizedRaw = splitInlineDevices(rawText);
   const lines = normalizedRaw.split(/\r?\n/);
   const rootNodes: LegislativeNode[] = [];
 
-  let hasSeenArticle = false;
+  let hasSeenArticle = Boolean(options?.assumeNormativeContext);
   let hasEpigrafe = false;
   let hasEmenta = false;
   let hasPreambulo = false;
@@ -605,18 +606,25 @@ export function flattenAst(nodes: LegislativeNode[]): LegislativeNode[] {
 export function cloneAst(nodes: LegislativeNode[]): LegislativeNode[] {
   return nodes.map((n) => ({
     ...n,
+    externalRefUrns: n.externalRefUrns ? [...n.externalRefUrns] : undefined,
     provenance: n.provenance.map((p) => ({ ...p })),
     children: cloneAst(n.children),
   }));
 }
 
-/** Localiza um nó por ID ou normalizedKey */
+/** Localiza um nó por ID, normalizedKey ou lexmlId */
 export function findNodeByIdOrKey(
   nodes: LegislativeNode[],
   idOrKey: string
 ): LegislativeNode | null {
   for (const n of nodes) {
-    if (n.id === idOrKey || n.normalizedKey === idOrKey) return n;
+    if (
+      n.id === idOrKey ||
+      n.normalizedKey === idOrKey ||
+      (n.lexmlId !== undefined && n.lexmlId === idOrKey)
+    ) {
+      return n;
+    }
     const found = findNodeByIdOrKey(n.children, idOrKey);
     if (found) return found;
   }

@@ -64,7 +64,11 @@ function findParentList(
 ): { list: LegislativeNode[]; index: number; parentKey: string } | null {
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
-    if (n.id === targetIdOrKey || n.normalizedKey === targetIdOrKey) {
+    if (
+      n.id === targetIdOrKey ||
+      n.normalizedKey === targetIdOrKey ||
+      (n.lexmlId !== undefined && n.lexmlId === targetIdOrKey)
+    ) {
       return { list: nodes, index: i, parentKey };
     }
     const found = findParentList(n.children, targetIdOrKey, n.normalizedKey);
@@ -72,6 +76,9 @@ function findParentList(
   }
   return null;
 }
+
+const isNormativeNodeType = (t: LegislativeNode['type']): boolean =>
+  !['epigrafe', 'ementa', 'preambulo', 'fecho'].includes(t);
 
 /**
  * Simula ou executa um turno de consolidação sobre um clone imutável da AST.
@@ -82,7 +89,7 @@ export async function executeTurn(params: {
   amendment: AmendmentInput;
   currentAst: LegislativeNode[];
   operations: ASTOperation[];
-  interpreterMode: 'deterministic' | 'llm_byok' | 'manual';
+  interpreterMode: 'deterministic' | 'lexml_structured' | 'llm_byok' | 'manual';
   note?: string;
 }): Promise<TurnExecutionResult> {
   const { turnNumber, amendment, currentAst, operations, interpreterMode, note } = params;
@@ -167,7 +174,9 @@ export async function executeTurn(params: {
       }
 
       const formatted = splitInlineDevices(workingRaw);
-      const parsed = parseLegislativeText(formatted, amendment.id, turnNumber);
+      const parsed = parseLegislativeText(formatted, amendment.id, turnNumber, {
+        assumeNormativeContext: isNormativeNodeType(target.type),
+      });
 
       if (parsed.length === 1 && parsed[0].type === target.type) {
         target.text = parsed[0].text;
@@ -196,7 +205,8 @@ export async function executeTurn(params: {
           const parsedWithLabel = parseLegislativeText(
             `${target.label} ${formatted}`,
             amendment.id,
-            turnNumber
+            turnNumber,
+            { assumeNormativeContext: isNormativeNodeType(target.type) }
           );
           if (
             parsedWithLabel.length === 1 &&
@@ -343,7 +353,9 @@ export async function executeTurn(params: {
       }
       rawInserted = splitInlineDevices(rawInserted);
 
-      const parsedNew = parseLegislativeText(rawInserted, amendment.id, turnNumber);
+      const parsedNew = parseLegislativeText(rawInserted, amendment.id, turnNumber, {
+        assumeNormativeContext: isNormativeNodeType(refNode.type),
+      });
       if (parsedNew.length === 0) {
         return { ok: false, error: `Texto a inserir na operação ${op.id} está vazio.` };
       }
@@ -358,6 +370,9 @@ export async function executeTurn(params: {
         if (loc.parentKey) {
           reassignSubtreeKeys(newNode, loc.parentKey, false);
         }
+      }
+      if (op.newLexmlId && parsedNew.length > 0 && !parsedNew[0].lexmlId) {
+        parsedNew[0].lexmlId = op.newLexmlId;
       }
 
       const insertIdx = op.type === 'insert_after' ? loc.index + 1 : loc.index;
@@ -425,6 +440,86 @@ export async function executeTurn(params: {
       }
 
       loc.list.splice(insertIdx, 0, ...parsedNew);
+      for (const inserted of flattenAst(parsedNew)) {
+        insertedNodeIds.add(inserted.id);
+      }
+
+      const afterFormatted = serializeAst(parsedNew);
+      const firstNew = parsedNew[0];
+      diffs.push({
+        nodeId: firstNew.id,
+        nodeLabel: firstNew.label || firstNew.type,
+        action: 'added',
+        beforeText: '',
+        afterText: afterFormatted,
+        wordDiff: computeWordDiff('', afterFormatted),
+      });
+    } else if (op.type === 'insert_first_child') {
+      if (!op.targetNodeId) {
+        return { ok: false, error: `Operação ${op.id} sem dispositivo-pai para inserção.` };
+      }
+      const parent = findNodeByIdOrKey(astAfter, op.targetNodeId);
+      if (!parent) {
+        return { ok: false, error: `Dispositivo-pai "${op.targetNodeId}" não encontrado.` };
+      }
+      const candidateText = (op.newText ?? '').trim();
+      let verbatimRaw = resolveVerbatimText(amendment.rawText, candidateText);
+
+      if (!parent.inAmendmentBlock) {
+        const stripped = stripOmissionMarkersForOwnNorm(verbatimRaw);
+        verbatimRaw = stripped.cleanedText;
+        if (stripped.removedOmissionLines > 0) {
+          autoNotes.push(
+            `Marcador de manutenção (".....") omitido na inserção em ${parent.label || parent.type}.`
+          );
+        }
+      }
+
+      let rawInserted = verbatimRaw;
+      if (op.newLabel && op.newLabel.trim()) {
+        const trimmedLabel = op.newLabel.trim();
+        const baseLabel = trimmedLabel.replace(/\.$/, '');
+        const escapedLabel = baseLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (!new RegExp(`^["“']?\\s*${escapedLabel}\\.?(?:\\s|$)`, 'i').test(rawInserted)) {
+          rawInserted = `${trimmedLabel} ${rawInserted}`.trim();
+        }
+      }
+      rawInserted = splitInlineDevices(rawInserted);
+
+      const parsedNew = parseLegislativeText(rawInserted, amendment.id, turnNumber, {
+        assumeNormativeContext: isNormativeNodeType(parent.type),
+      });
+      if (parsedNew.length === 0) {
+        return { ok: false, error: `Texto a inserir na operação ${op.id} está vazio.` };
+      }
+
+      for (const newNode of parsedNew) {
+        if (op.newNodeType && parsedNew.length === 1) {
+          newNode.type = op.newNodeType;
+        }
+        if (parent.inAmendmentBlock) {
+          markInAmendmentBlock(newNode);
+        }
+        if (parent.normalizedKey) {
+          reassignSubtreeKeys(newNode, parent.normalizedKey, false);
+        }
+      }
+      if (op.newLexmlId && parsedNew.length > 0 && !parsedNew[0].lexmlId) {
+        parsedNew[0].lexmlId = op.newLexmlId;
+      }
+
+      // Parágrafos adicionados a um artigo com incisos ficam após os incisos do caput
+      let insertIdx = 0;
+      if (parsedNew[0]?.type === 'paragrafo' && parent.type === 'artigo') {
+        while (
+          insertIdx < parent.children.length &&
+          parent.children[insertIdx].type === 'inciso'
+        ) {
+          insertIdx += 1;
+        }
+      }
+
+      parent.children.splice(insertIdx, 0, ...parsedNew);
       for (const inserted of flattenAst(parsedNew)) {
         insertedNodeIds.add(inserted.id);
       }

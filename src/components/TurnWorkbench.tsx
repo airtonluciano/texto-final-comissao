@@ -26,6 +26,7 @@ import {
 import { flattenAst } from '../core/ast/parser';
 import { verifyOperationsVerbatim } from '../core/verbatim/verbatimLock';
 import { interpretAmendmentDeterministic } from '../core/interpreter/deterministicInterpreter';
+import { interpretStructuredEtaAmendment } from '../core/interpreter/structuredEtaInterpreter';
 import { interpretAmendmentWithLlm } from '../core/interpreter/llmInterpreter';
 import { executeTurn } from '../core/engine/turnEngine';
 
@@ -34,6 +35,7 @@ const OPERATION_TYPE_LABELS: Record<OperationType, string> = {
   replace_substring: 'Substituir trecho',
   insert_after: 'Inserir após',
   insert_before: 'Inserir antes',
+  insert_first_child: 'Inserir como filho',
   delete_node: 'Suprimir',
   renumber_siblings: 'Renumerar',
   adjust_reference: 'Ajustar remissão',
@@ -53,8 +55,12 @@ const TURN_STATUS_LABELS: Record<TurnSnapshot['status'], string> = {
   skipped: 'Ignorado',
 };
 
-const INTERPRETER_MODE_LABELS: Record<'deterministic' | 'llm_byok' | 'manual', string> = {
+const INTERPRETER_MODE_LABELS: Record<
+  'deterministic' | 'lexml_structured' | 'llm_byok' | 'manual',
+  string
+> = {
   deterministic: 'determinístico',
+  lexml_structured: 'LexML estruturado',
   llm_byok: 'LLM',
   manual: 'manual',
 };
@@ -87,9 +93,9 @@ export const TurnWorkbench: React.FC<Props> = ({
   const flatNodes = useMemo(() => flattenAst(currentAst), [currentAst]);
 
   const [proposedOps, setProposedOps] = useState<ASTOperation[]>([]);
-  const [interpreterMode, setInterpreterMode] = useState<'deterministic' | 'llm_byok' | 'manual'>(
-    'deterministic'
-  );
+  const [interpreterMode, setInterpreterMode] = useState<
+    'deterministic' | 'lexml_structured' | 'llm_byok' | 'manual'
+  >('deterministic');
   const [explanation, setExplanation] = useState<string>('');
   const [interpreterStatus, setInterpreterStatus] = useState<'ok' | 'warn'>('ok');
   const [previewSnapshot, setPreviewSnapshot] = useState<TurnSnapshot | null>(null);
@@ -103,7 +109,7 @@ export const TurnWorkbench: React.FC<Props> = ({
   const [manualTargetSub, setManualTargetSub] = useState<string>('');
   const [manualReplaceSub, setManualReplaceSub] = useState<string>('');
 
-  // Ao mudar o turno ativo, roda automaticamente o interpretador determinístico offline
+  // Ao mudar o turno ativo, prioriza interpretador estruturado ETA/LexML quando disponível; senão usa o determinístico textual
   useEffect(() => {
     if (!activeAmendment) {
       setProposedOps([]);
@@ -113,12 +119,21 @@ export const TurnWorkbench: React.FC<Props> = ({
       setInterpreterStatus('ok');
       return;
     }
-    const res = interpretAmendmentDeterministic(activeAmendment.rawText, currentAst);
-    const recognized = res.operations.length > 0;
-    setProposedOps(res.operations);
-    setInterpreterMode(recognized ? 'deterministic' : 'manual');
-    setExplanation(res.explanation);
-    setInterpreterStatus(recognized ? 'ok' : 'warn');
+    const structuredRes = interpretStructuredEtaAmendment(activeAmendment, currentAst);
+    if (structuredRes) {
+      const recognized = structuredRes.operations.length > 0;
+      setProposedOps(structuredRes.operations);
+      setInterpreterMode(recognized ? 'lexml_structured' : 'manual');
+      setExplanation(structuredRes.explanation);
+      setInterpreterStatus(recognized ? 'ok' : 'warn');
+    } else {
+      const res = interpretAmendmentDeterministic(activeAmendment.rawText, currentAst);
+      const recognized = res.operations.length > 0;
+      setProposedOps(res.operations);
+      setInterpreterMode(recognized ? 'deterministic' : 'manual');
+      setExplanation(res.explanation);
+      setInterpreterStatus(recognized ? 'ok' : 'warn');
+    }
     setPreviewError(null);
     setManualTargetId(flatNodes[0]?.id ?? '');
     setManualNewText('');

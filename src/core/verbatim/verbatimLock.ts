@@ -84,7 +84,12 @@ export function verifyOperationsVerbatim(
       continue;
     }
 
-    if (op.type === 'replace_node' || op.type === 'insert_after' || op.type === 'insert_before') {
+    if (
+      op.type === 'replace_node' ||
+      op.type === 'insert_after' ||
+      op.type === 'insert_before' ||
+      op.type === 'insert_first_child'
+    ) {
       if (op.newText && op.newText.trim().length > 0) {
         const span = findVerbatimSpan(amendmentRawText, op.newText);
         if (!span) {
@@ -100,7 +105,13 @@ export function verifyOperationsVerbatim(
         }
       }
 
-      if ((op.type === 'insert_after' || op.type === 'insert_before') && op.newLabel && op.newLabel.trim().length > 0) {
+      if (
+        (op.type === 'insert_after' ||
+          op.type === 'insert_before' ||
+          op.type === 'insert_first_child') &&
+        op.newLabel &&
+        op.newLabel.trim().length > 0
+      ) {
         const labelSpan = findVerbatimSpan(amendmentRawText, op.newLabel);
         if (!labelSpan) {
           violations.push({

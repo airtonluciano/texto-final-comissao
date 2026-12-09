@@ -47,8 +47,68 @@ export interface LegislativeNode {
   ordinalNumber?: number;
   alphaSuffix?: string; // Ex.: "A" em "Art. 5º-A"
   isUniqueParagraph?: boolean;
+  /** Identificador canônico LexML quando importado/vinculado a XML estruturado (ex.: "art2_cpt_inc7") */
+  lexmlId?: string;
+  /** URNs de normas externas referenciadas neste dispositivo (ex.: xlink:href no LexML) */
+  externalRefUrns?: string[];
   children: LegislativeNode[];
   provenance: ProvenanceSpan[];
+}
+
+export interface PropositionMetadata {
+  sourceFormat: 'lexml_zip' | 'lexml_xml' | 'docx' | 'txt' | 'pasted';
+  urn?: string;
+  sigla?: string;
+  numero?: string;
+  ano?: string;
+  ementa?: string;
+  sourceSha1?: string;
+  declaredDeviceCount?: number;
+  hasPlaceholderEpigrafe?: boolean;
+}
+
+export type StructuredDeviceActionKind = 'modify' | 'add' | 'delete';
+
+export interface StructuredDeviceInstruction {
+  kind: StructuredDeviceActionKind;
+  lexmlType?: string;
+  /** Alvo existente (para modify/delete) */
+  targetLexmlId?: string;
+  /** Âncoras de inserção (para add) */
+  afterSiblingLexmlId?: string;
+  beforeSiblingLexmlId?: string;
+  parentLexmlId?: string;
+  /** ID LexML do novo dispositivo adicionado (para referências encadeadas) */
+  newLexmlId?: string;
+  label: string;
+  text: string;
+  existsInModifiedNorm?: boolean;
+  externalRefUrns?: string[];
+}
+
+export interface StructuredAmendmentData {
+  sourceFormat: 'eta_pdf' | 'eta_xml';
+  sourceFilename?: string;
+  editMode: 'emenda' | 'emendaTextoLivre' | 'substituicaoTermo' | 'unknown';
+  epigrafeTexto?: string;
+  epigrafeComplemento?: string;
+  authorName?: string;
+  authorParty?: string;
+  authorState?: string;
+  commissionAcronym?: string;
+  targetProposition?: {
+    urn?: string;
+    sigla?: string;
+    numero?: string;
+    ano?: string;
+    ementa?: string;
+  };
+  commandSummary?: string;
+  instructions: StructuredDeviceInstruction[];
+  termReplacement?: {
+    fromTerm: string;
+    toTerm: string;
+  };
 }
 
 export interface LegislativeDocument {
@@ -62,6 +122,7 @@ export interface AmendmentInput {
   id: string;
   label: string; // Ex.: "Emenda nº 1", "Emenda de Plenário nº 3"
   rawText: string;
+  structured?: StructuredAmendmentData;
 }
 
 export type OperationType =
@@ -69,6 +130,7 @@ export type OperationType =
   | 'replace_substring'
   | 'insert_after'
   | 'insert_before'
+  | 'insert_first_child'
   | 'delete_node'
   | 'renumber_siblings'
   | 'adjust_reference'
@@ -77,14 +139,16 @@ export type OperationType =
 export interface ASTOperation {
   id: string;
   type: OperationType;
-  /** ID do nó-alvo na AST atual (ou normalizedKey resolvível) */
+  /** ID do nó-alvo na AST atual (ou normalizedKey / lexmlId resolvível) */
   targetNodeId?: string;
   targetDescription?: string;
-  /** Novo texto literal (para replace_node / insert_after / insert_before) */
+  /** Novo texto literal (para replace_node / insert_*) */
   newText?: string;
-  /** Novo rótulo literal (para insert_after / insert_before, ex.: "Art. 5º-A" ou "§ 3º") */
+  /** Novo rótulo literal (para insert_*, ex.: "Art. 5º-A" ou "§ 3º") */
   newLabel?: string;
-  /** Tipo do novo nó (para insert_after / insert_before) */
+  /** ID LexML a preservar no nó recém-inserido */
+  newLexmlId?: string;
+  /** Tipo do novo nó (para insert_*) */
   newNodeType?: NodeType;
   /** Para replace_substring / adjust_reference: trecho exato existente no nó-alvo */
   targetSubstring?: string;
@@ -95,7 +159,7 @@ export interface ASTOperation {
   /** Justificativa / nota do operador ou do interpretador */
   reason?: string;
   /** Origem da proposição da operação */
-  proposedBy: 'deterministic' | 'llm_byok' | 'manual';
+  proposedBy: 'deterministic' | 'lexml_structured' | 'llm_byok' | 'manual';
   /** Confiança (0..1) quando gerada automaticamente */
   confidence?: number;
 }
@@ -162,7 +226,7 @@ export interface TurnSnapshot {
   amendmentRawText: string;
   status: 'applied' | 'prejudicada' | 'skipped';
   operations: ASTOperation[];
-  interpreterMode: 'deterministic' | 'llm_byok' | 'manual';
+  interpreterMode: 'deterministic' | 'lexml_structured' | 'llm_byok' | 'manual';
   astBefore: LegislativeNode[];
   astAfter: LegislativeNode[];
   hashBefore: string;
@@ -285,6 +349,7 @@ export interface ConsolidationSession {
   updatedAt: string;
   initialText: string;
   initialAst: LegislativeNode[];
+  propositionMeta?: PropositionMetadata;
   amendments: AmendmentInput[];
   turns: TurnSnapshot[];
   postTurnsAst?: LegislativeNode[];

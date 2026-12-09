@@ -16,6 +16,7 @@ import {
   FinalRevisionRecord,
   LegislativeNode,
   LlmConfig,
+  PropositionMetadata,
   QualityReport,
   TurnSnapshot,
 } from './core/ast/types';
@@ -24,6 +25,7 @@ import {
   parseLegislativeText,
   resetParserIdCounter,
 } from './core/ast/parser';
+import { serializeAst } from './core/ast/serializer';
 import { generateQualityReport } from './core/auditor/lc95Auditor';
 import { clearSessionOffline, loadSessionOffline, saveSessionOffline } from './io/storage';
 import { IntakeView } from './components/IntakeView';
@@ -60,6 +62,8 @@ export const App: React.FC = () => {
   const [step, setStep] = useState<AppStep>('intake');
   const [title, setTitle] = useState('');
   const [initialText, setInitialText] = useState('');
+  const [initialAstOverride, setInitialAstOverride] = useState<LegislativeNode[] | null>(null);
+  const [propositionMeta, setPropositionMeta] = useState<PropositionMetadata | undefined>(undefined);
   const [amendments, setAmendments] = useState<AmendmentInput[]>([]);
   const [session, setSession] = useState<ConsolidationSession | null>(null);
   const [allowedRenumberedLabels, setAllowedRenumberedLabels] = useState<string[]>([]);
@@ -134,10 +138,34 @@ export const App: React.FC = () => {
         setSession(saved);
         setTitle(saved.title);
         setInitialText(saved.initialText);
+        setPropositionMeta(saved.propositionMeta);
+        setInitialAstOverride(null);
         setAmendments(saved.amendments);
       }
     })();
   }, []);
+
+  const handleChangeInitialText = (nextText: string) => {
+    setInitialText(nextText);
+    setInitialAstOverride(null);
+    if (!nextText.trim()) {
+      setPropositionMeta(undefined);
+    }
+  };
+
+  const handleImportStructuredInitial = (
+    nodes: LegislativeNode[],
+    serializedText: string,
+    meta: PropositionMetadata,
+    suggestedTitle: string,
+  ) => {
+    setInitialAstOverride(nodes);
+    setInitialText(serializedText);
+    setPropositionMeta(meta);
+    if (!title.trim() && suggestedTitle) {
+      setTitle(suggestedTitle);
+    }
+  };
 
   // Autosave offline sempre que a sessão mudar
   useEffect(() => {
@@ -174,7 +202,10 @@ export const App: React.FC = () => {
 
   const handleStartConsolidation = () => {
     resetParserIdCounter();
-    const initialAst = parseLegislativeText(initialText);
+    const initialAst =
+      initialAstOverride && serializeAst(initialAstOverride) === initialText
+        ? cloneAst(initialAstOverride)
+        : parseLegislativeText(initialText);
     const now = new Date().toISOString();
     const newSession: ConsolidationSession = {
       version: '1.0.0',
@@ -184,12 +215,13 @@ export const App: React.FC = () => {
       updatedAt: now,
       initialText,
       initialAst,
+      propositionMeta,
       amendments,
       turns: [],
       postTurnsAst: cloneAst(initialAst),
       finalRevisions: [],
       dismissedAlerts: [],
-      currentAst: initialAst,
+      currentAst: cloneAst(initialAst),
     };
     setSession(newSession);
     setAllowedRenumberedLabels([]);
@@ -312,6 +344,8 @@ export const App: React.FC = () => {
       setSession(parsed);
       setTitle(parsed.title);
       setInitialText(parsed.initialText);
+      setPropositionMeta(parsed.propositionMeta);
+      setInitialAstOverride(null);
       setAmendments(parsed.amendments ?? []);
       setStep('turns');
     } catch (err) {
@@ -339,6 +373,8 @@ export const App: React.FC = () => {
     void clearSessionOffline();
     setTitle('');
     setInitialText('');
+    setInitialAstOverride(null);
+    setPropositionMeta(undefined);
     setAmendments([]);
     setSession(null);
     setReport(null);
@@ -437,9 +473,11 @@ export const App: React.FC = () => {
           <IntakeView
             title={title}
             initialText={initialText}
+            propositionMeta={propositionMeta}
             amendments={amendments}
             onChangeTitle={setTitle}
-            onChangeInitialText={setInitialText}
+            onChangeInitialText={handleChangeInitialText}
+            onImportStructuredInitial={handleImportStructuredInitial}
             onChangeAmendments={setAmendments}
             onImportSessionJson={handleImportSessionJson}
             onStartConsolidation={handleStartConsolidation}

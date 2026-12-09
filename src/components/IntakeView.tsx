@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowRight,
   ArrowUp,
@@ -10,15 +11,31 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { AmendmentInput } from '../core/ast/types';
+import {
+  AmendmentInput,
+  LegislativeNode,
+  PropositionMetadata,
+} from '../core/ast/types';
 import { readTextOrDocxFile, stripNonSubstantiveBillTail } from '../io/docxImport';
+import {
+  checkPropositionCompatibility,
+  importLexmlInitialPackage,
+} from '../io/lexmlImport';
+import { importEtaAmendmentFile } from '../io/etaAmendmentImport';
 
 interface Props {
   title: string;
   initialText: string;
+  propositionMeta?: PropositionMetadata;
   amendments: AmendmentInput[];
   onChangeTitle: (title: string) => void;
   onChangeInitialText: (text: string) => void;
+  onImportStructuredInitial: (
+    nodes: LegislativeNode[],
+    serializedText: string,
+    meta: PropositionMetadata,
+    suggestedTitle: string
+  ) => void;
   onChangeAmendments: (amendments: AmendmentInput[]) => void;
   onImportSessionJson: (file: File) => void;
   onStartConsolidation: () => void;
@@ -27,9 +44,11 @@ interface Props {
 export const IntakeView: React.FC<Props> = ({
   title,
   initialText,
+  propositionMeta,
   amendments,
   onChangeTitle,
   onChangeInitialText,
+  onImportStructuredInitial,
   onChangeAmendments,
   onImportSessionJson,
   onStartConsolidation,
@@ -38,27 +57,53 @@ export const IntakeView: React.FC<Props> = ({
   const [newAmendText, setNewAmendText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
   const [importNotice, setImportNotice] = useState<string | null>(null);
+  const [compatWarnings, setCompatWarnings] = useState<string[]>([]);
 
   const initialFileRef = useRef<HTMLInputElement>(null);
   const amendFileRef = useRef<HTMLInputElement>(null);
   const sessionFileRef = useRef<HTMLInputElement>(null);
+
+  const recomputeCompatWarnings = (
+    meta: PropositionMetadata | undefined,
+    text: string,
+    list: AmendmentInput[]
+  ) => {
+    const warnings: string[] = [];
+    for (const am of list) {
+      if (!am.structured) continue;
+      const msg = checkPropositionCompatibility(meta, text, am.structured);
+      if (msg) warnings.push(`${am.label}: ${msg}`);
+    }
+    setCompatWarnings(warnings);
+  };
 
   const handleImportInitial = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setImportError(null);
     setImportNotice(null);
+    const lower = file.name.toLowerCase();
     try {
-      const content = await readTextOrDocxFile(file);
-      const cleaned = stripNonSubstantiveBillTail(content);
-      onChangeInitialText(cleaned.text);
-      if (cleaned.discardedHeading) {
+      if (lower.endsWith('.zip') || lower.endsWith('.xml')) {
+        const res = await importLexmlInitialPackage(file);
+        onImportStructuredInitial(res.nodes, res.serializedText, res.meta, res.suggestedTitle);
         setImportNotice(
-          `Trecho não substantivo descartado na importação a partir de "${cleaned.discardedHeading}" (${cleaned.discardedLinesCount} linha(s) removida(s)).`
+          `Pacote LexML importado com ${res.nodes.length} bloco(s)/artigo(s) estruturados${res.meta.hasPlaceholderEpigrafe ? ' (minuta ainda não numerada — epígrafe com marcador LEXML)' : ''}.`
         );
-      }
-      if (!title.trim()) {
-        onChangeTitle(file.name.replace(/\.(docx|txt|md)$/i, ''));
+        recomputeCompatWarnings(res.meta, res.serializedText, amendments);
+      } else {
+        const content = await readTextOrDocxFile(file);
+        const cleaned = stripNonSubstantiveBillTail(content);
+        onChangeInitialText(cleaned.text);
+        if (cleaned.discardedHeading) {
+          setImportNotice(
+            `Trecho não substantivo descartado na importação a partir de "${cleaned.discardedHeading}" (${cleaned.discardedLinesCount} linha(s) removida(s)).`
+          );
+        }
+        if (!title.trim()) {
+          onChangeTitle(file.name.replace(/\.(docx|txt|md)$/i, ''));
+        }
+        recomputeCompatWarnings(undefined, cleaned.text, amendments);
       }
     } catch (err) {
       setImportError(err instanceof Error ? err.message : 'Erro ao ler arquivo.');
@@ -68,21 +113,33 @@ export const IntakeView: React.FC<Props> = ({
   };
 
   const handleImportAmendmentFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
     setImportError(null);
+    const nextList = [...amendments];
     try {
-      const content = await readTextOrDocxFile(file);
-      const nextNum = amendments.length + 1;
-      onChangeAmendments([
-        ...amendments,
-        {
-          id: `amend_${Date.now()}_${nextNum}`,
-          label: file.name.replace(/\.(docx|txt|md)$/i, '') || `Emenda nº ${nextNum}`,
-          rawText: content,
-        },
-      ]);
+      for (const file of files) {
+        const lower = file.name.toLowerCase();
+        if (lower.endsWith('.pdf') || lower.endsWith('.xml')) {
+          const parsed = await importEtaAmendmentFile(file);
+          nextList.push(parsed);
+        } else {
+          const content = await readTextOrDocxFile(file);
+          const nextNum = nextList.length + 1;
+          nextList.push({
+            id: `amend_${Date.now()}_${nextNum}`,
+            label: file.name.replace(/\.(docx|txt|md)$/i, '') || `Emenda nº ${nextNum}`,
+            rawText: content,
+          });
+        }
+      }
+      onChangeAmendments(nextList);
+      recomputeCompatWarnings(propositionMeta, initialText, nextList);
     } catch (err) {
+      if (nextList.length > amendments.length) {
+        onChangeAmendments(nextList);
+        recomputeCompatWarnings(propositionMeta, initialText, nextList);
+      }
       setImportError(err instanceof Error ? err.message : 'Erro ao importar emenda.');
     } finally {
       e.target.value = '';
@@ -93,14 +150,15 @@ export const IntakeView: React.FC<Props> = ({
     const text = newAmendText.trim();
     if (!text) return;
     const nextNum = amendments.length + 1;
-    onChangeAmendments([
+    const nextList = [
       ...amendments,
       {
         id: `amend_${Date.now()}_${nextNum}`,
         label: newAmendLabel.trim() || `Emenda nº ${nextNum}`,
         rawText: text,
       },
-    ]);
+    ];
+    onChangeAmendments(nextList);
     setNewAmendLabel('');
     setNewAmendText('');
   };
@@ -115,7 +173,9 @@ export const IntakeView: React.FC<Props> = ({
   };
 
   const removeAmendment = (id: string) => {
-    onChangeAmendments(amendments.filter((a) => a.id !== id));
+    const nextList = amendments.filter((a) => a.id !== id);
+    onChangeAmendments(nextList);
+    recomputeCompatWarnings(propositionMeta, initialText, nextList);
   };
 
   return (
@@ -160,6 +220,20 @@ export const IntakeView: React.FC<Props> = ({
 
       {importError && <div className="alert alert-error">{importError}</div>}
 
+      {compatWarnings.length > 0 && (
+        <div className="alert alert-warn" style={{ flexDirection: 'column', gap: '0.35rem' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
+            <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <strong>Atenção — Verificação de compatibilidade entre emenda e texto inicial:</strong>
+          </div>
+          <ul style={{ margin: 0, paddingLeft: '1.25rem' }}>
+            {compatWarnings.map((w, i) => (
+              <li key={i}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="grid-2">
         {/* Coluna 1: Texto Inicial */}
         <div className="card">
@@ -171,12 +245,12 @@ export const IntakeView: React.FC<Props> = ({
                 className="btn btn-sm"
                 onClick={() => initialFileRef.current?.click()}
               >
-                <FileUp size={14} /> Importar .docx / .txt
+                <FileUp size={14} /> Importar .docx / .txt / LexML (.zip/.xml)
               </button>
               <input
                 ref={initialFileRef}
                 type="file"
-                accept=".txt,.md,.docx"
+                accept=".txt,.md,.docx,.zip,.xml"
                 style={{ display: 'none' }}
                 onChange={handleImportInitial}
               />
@@ -195,8 +269,9 @@ export const IntakeView: React.FC<Props> = ({
             onChange={(e) => {
               if (!e.target.value.trim()) setImportNotice(null);
               onChangeInitialText(e.target.value);
+              recomputeCompatWarnings(undefined, e.target.value, amendments);
             }}
-            placeholder="Cole aqui o texto integral inicial da proposição legislativa (epígrafe, ementa, preâmbulo, artigos, cláusula de vigência...)"
+            placeholder="Cole aqui o texto integral inicial da proposição legislativa (ou importe arquivo .docx, .txt ou pacote LexML .zip/.xml)..."
           />
           <div className="help-text">
             Nenhuma palavra do texto inicial será alterada automaticamente. Todo o conteúdo é
@@ -213,12 +288,13 @@ export const IntakeView: React.FC<Props> = ({
               className="btn btn-sm"
               onClick={() => amendFileRef.current?.click()}
             >
-              <FileUp size={14} /> Importar Emenda (.docx/.txt)
+              <FileUp size={14} /> Importar Emenda (.pdf / .xml / .docx / .txt)
             </button>
             <input
               ref={amendFileRef}
               type="file"
-              accept=".txt,.md,.docx"
+              accept=".txt,.md,.docx,.pdf,.xml"
+              multiple
               style={{ display: 'none' }}
               onChange={handleImportAmendmentFile}
             />
@@ -266,17 +342,32 @@ export const IntakeView: React.FC<Props> = ({
 
           {amendments.length === 0 ? (
             <div className="help-text">
-              Nenhuma emenda na fila. Você pode adicionar emendas acima ou avançar direto para
-              auditar a qualidade formal do texto inicial segundo a LC 95/1998.
+              Nenhuma emenda na fila. Você pode importar PDF/XML do Editor de Emendas, arquivos
+              .docx/.txt, adicionar manualmente acima ou avançar direto para auditar o texto inicial.
             </div>
           ) : (
             <div style={{ maxHeight: 330, overflowY: 'auto' }}>
               {amendments.map((am, idx) => (
                 <div key={am.id} className="amendment-item">
                   <div className="amendment-item-head">
-                    <strong>
-                      Turno {idx + 1}: {am.label}
-                    </strong>
+                    <div className="row-gap">
+                      <strong>
+                        Turno {idx + 1}: {am.label}
+                      </strong>
+                      {am.structured &&
+                        (am.structured.editMode === 'emenda' ||
+                          am.structured.editMode === 'substituicaoTermo') && (
+                          <span className="badge badge-info">
+                            LexML Estruturada (
+                            {am.structured.instructions.length ||
+                              (am.structured.termReplacement ? 1 : 0)}{' '}
+                            op.)
+                          </span>
+                        )}
+                      {am.structured?.editMode === 'emendaTextoLivre' && (
+                        <span className="badge badge-warn">ETA Texto Livre</span>
+                      )}
+                    </div>
                     <div className="row-gap">
                       <button
                         type="button"
