@@ -301,4 +301,124 @@ Dê-se ao caput do art. 1º do Projeto de Lei nº 2.511, de 2019, a seguinte red
       'Parágrafo único. O subsolo não integra os limites descritos no caput deste artigo.'
     );
   });
+
+  it('identifica remissões afetadas por renumeração, alerta sem alterar automaticamente e permite aprovação individual auditada', async () => {
+    const billWithRef = `PROJETO DE LEI Nº 90, DE 2026
+
+Institui diretrizes ambientais.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º Esta Lei institui diretrizes ambientais.
+
+Art. 2º A fiscalização compete ao órgão ambiental.
+
+Art. 3º O plano de manejo será publicado em cento e oitenta dias.
+
+Art. 4º O descumprimento do prazo previsto no art. 3º sujeita o responsável a advertência.
+
+Art. 5º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const emenda = {
+      id: 'em-renum-ref',
+      label: 'EMENDA Nº 1 - CCJ',
+      rawText: `EMENDA Nº 1 - CCJ
+Inclua-se no Projeto de Lei nº 90, de 2026, o seguinte art. 3º, renumerando-se os demais:
+“Art. 3º O conselho consultivo terá composição paritária.”`,
+    };
+
+    // Cenário A: sem aprovar o ajuste de remissão -> texto NÃO muda automaticamente, alerta no turno e no relatório final
+    const astA = parseLegislativeText(billWithRef);
+    const interpA = interpretAmendmentDeterministic(emenda.rawText, astA);
+    const resA = await executeTurn({
+      turnNumber: 1,
+      amendment: emenda,
+      currentAst: astA,
+      operations: interpA.operations,
+      interpreterMode: 'deterministic',
+    });
+
+    expect(resA.ok).toBe(true);
+    const snapA = resA.snapshot!;
+    expect(snapA.affectedReferences.some((r) => r.reason === 'renumbered')).toBe(true);
+    const refArt3 = snapA.affectedReferences.find(
+      (r) => r.reason === 'renumbered' && r.matchedText === 'art. 3º'
+    );
+    expect(refArt3).toBeDefined();
+    expect(refArt3?.suggestedText).toBe('art. 4º');
+    expect(refArt3?.oldTargetLabel).toBe('Art. 3º');
+    expect(refArt3?.newTargetLabel).toBe('Art. 4º');
+
+    // Todos os subsequentes foram renumerados (Art. 4º, Art. 5º, Art. 6º)
+    const textA = serializeAst(snapA.astAfter);
+    expect(textA).toContain('Art. 4º O plano de manejo será publicado em cento e oitenta dias.');
+    expect(textA).toContain(
+      'Art. 5º O descumprimento do prazo previsto no art. 3º sujeita o responsável a advertência.'
+    );
+    expect(textA).toContain('Art. 6º Esta Lei entra em vigor na data de sua publicação.');
+
+    const reportA = await generateQualityReport({
+      initialText: billWithRef,
+      finalAst: snapA.astAfter,
+      turns: [snapA],
+    });
+    expect(reportA.findings.some((f) => f.ruleId === 'LC95-ART11-REMISSAO-DESLOCADA')).toBe(true);
+    expect(reportA.certificate.passed).toBe(true);
+    expect(reportA.certificate.referenceAdjustments).toHaveLength(0);
+
+    // Cenário B: operador aprova individualmente o ajuste ("art. 3º" -> "art. 4º")
+    resetParserIdCounter();
+    const astB = parseLegislativeText(billWithRef);
+    const interpB = interpretAmendmentDeterministic(emenda.rawText, astB);
+    const resBPreview = await executeTurn({
+      turnNumber: 1,
+      amendment: emenda,
+      currentAst: astB,
+      operations: interpB.operations,
+      interpreterMode: 'deterministic',
+    });
+    const refToApprove = resBPreview.snapshot!.affectedReferences.find(
+      (r) => r.reason === 'renumbered' && r.matchedText === 'art. 3º'
+    )!;
+
+    const resB = await executeTurn({
+      turnNumber: 1,
+      amendment: emenda,
+      currentAst: astB,
+      operations: [
+        ...interpB.operations,
+        {
+          id: 'op_approve_ref_1',
+          type: 'adjust_reference',
+          targetNodeId: refToApprove.sourceNodeId,
+          targetSubstring: refToApprove.matchedText,
+          replacementSubstring: refToApprove.suggestedText,
+          approvedReferenceAdjustment: true,
+          proposedBy: 'manual',
+          reason: 'Ajuste de remissão aprovado pelo operador.',
+        },
+      ],
+      interpreterMode: 'deterministic',
+    });
+
+    expect(resB.ok).toBe(true);
+    const snapB = resB.snapshot!;
+    const textB = serializeAst(snapB.astAfter);
+    expect(textB).toContain(
+      'Art. 5º O descumprimento do prazo previsto no art. 4º sujeita o responsável a advertência.'
+    );
+    expect(snapB.referenceAdjustments).toHaveLength(1);
+    expect(snapB.referenceAdjustments?.[0].fromText).toBe('art. 3º');
+    expect(snapB.referenceAdjustments?.[0].toText).toBe('art. 4º');
+
+    const reportB = await generateQualityReport({
+      initialText: billWithRef,
+      finalAst: snapB.astAfter,
+      turns: [snapB],
+    });
+    expect(reportB.findings.some((f) => f.ruleId === 'LC95-ART11-REMISSAO-DESLOCADA')).toBe(false);
+    expect(reportB.certificate.passed).toBe(true);
+    expect(reportB.certificate.externalWordsCount).toBe(0);
+    expect(reportB.certificate.referenceAdjustments).toHaveLength(1);
+  });
 });

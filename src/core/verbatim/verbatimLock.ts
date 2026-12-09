@@ -161,6 +161,73 @@ export function verifyOperationsVerbatim(
         }
       }
     }
+
+    if (op.type === 'adjust_reference') {
+      const VALID_REF_REGEX =
+        /^(?:art(?:igo)?\.?\s*\d+[º°o]?(?:-[A-Z]+)?|§\s*\d+[º°o]?(?:-[A-Z]+)?|par[áa]grafo\s+[úu]nico|inciso\s+[IVXLCDM]+(?:-[A-Z]+)?|al[íi]nea\s+["“']?[a-z](?:-[A-Z]+)?["”']?|item\s+\d+(?:\.\d+)*)$/i;
+
+      if (!op.approvedReferenceAdjustment) {
+        violations.push({
+          operationId: op.id,
+          field: 'replacementSubstring',
+          offendingText: op.replacementSubstring ?? '',
+          message:
+            'Ajuste de remissão exige aprovação individual explícita do operador em técnica legislativa.',
+        });
+      }
+
+      if (!op.targetNodeId || !op.targetSubstring || !op.replacementSubstring) {
+        violations.push({
+          operationId: op.id,
+          field: 'targetSubstring',
+          offendingText: op.targetSubstring ?? '',
+          message: 'Ajuste de remissão exige nó-alvo, remissão original e nova remissão.',
+        });
+      } else {
+        const targetNode = findNodeByIdOrKey(currentAst, op.targetNodeId);
+        if (!targetNode) {
+          violations.push({
+            operationId: op.id,
+            field: 'targetSubstring',
+            offendingText: op.targetSubstring,
+            message: `Dispositivo-alvo "${op.targetNodeId}" não encontrado na AST atual.`,
+          });
+        } else if (targetNode.inAmendmentBlock) {
+          violations.push({
+            operationId: op.id,
+            field: 'targetSubstring',
+            offendingText: op.targetSubstring,
+            message:
+              'LC 95/1998, art. 12: ajustes automáticos/assistidos de remissão não são permitidos em blocos alteradores de lei vigente.',
+          });
+        } else if (!findVerbatimSpan(targetNode.text, op.targetSubstring)) {
+          violations.push({
+            operationId: op.id,
+            field: 'targetSubstring',
+            offendingText: op.targetSubstring,
+            message: `A remissão "${op.targetSubstring}" não foi localizada literalmente em ${targetNode.label || targetNode.type}.`,
+          });
+        }
+
+        if (!VALID_REF_REGEX.test(op.targetSubstring.trim())) {
+          violations.push({
+            operationId: op.id,
+            field: 'targetSubstring',
+            offendingText: op.targetSubstring,
+            message: `Trecho "${op.targetSubstring}" não é um identificador válido de remissão legislativa.`,
+          });
+        }
+        if (!VALID_REF_REGEX.test(op.replacementSubstring.trim())) {
+          violations.push({
+            operationId: op.id,
+            field: 'replacementSubstring',
+            offendingText: op.replacementSubstring,
+            message:
+              'TRAVA VERBATIM: ajuste de remissão só pode substituir identificadores numéricos/legais de dispositivos (nunca palavras arbitrárias).',
+          });
+        }
+      }
+    }
   }
 
   return {

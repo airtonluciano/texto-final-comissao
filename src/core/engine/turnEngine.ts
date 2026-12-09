@@ -4,11 +4,13 @@ import {
   ASTOperation,
   LegislativeNode,
   NodeDiff,
+  ReferenceAdjustmentRecord,
   TurnSnapshot,
 } from '../ast/types';
 import {
   cloneAst,
   findNodeByIdOrKey,
+  flattenAst,
   parseLegislativeText,
   reassignSubtreeKeys,
 } from '../ast/parser';
@@ -20,7 +22,11 @@ import {
 import { findVerbatimSpan, verifyOperationsVerbatim } from '../verbatim/verbatimLock';
 import { sha256Hex } from '../verbatim/provenance';
 import { computeWordDiff } from './diff';
-import { findAffectedReferences, renumberOwnPropositionSiblings } from './renumbering';
+import {
+  findAffectedReferences,
+  findReferencesAffectedByRenumbering,
+  renumberOwnPropositionSiblings,
+} from './renumbering';
 
 export interface TurnExecutionResult {
   ok: boolean;
@@ -124,6 +130,8 @@ export async function executeTurn(params: {
   const astAfter = cloneAst(currentAst);
   const diffs: NodeDiff[] = [];
   const affectedReferences: AffectedReference[] = [];
+  const referenceAdjustments: ReferenceAdjustmentRecord[] = [];
+  const insertedNodeIds = new Set<string>();
   const renumberedLabels: string[] = [];
   const autoNotes: string[] = [];
 
@@ -338,6 +346,9 @@ export async function executeTurn(params: {
 
       const insertIdx = op.type === 'insert_after' ? loc.index + 1 : loc.index;
       loc.list.splice(insertIdx, 0, ...parsedNew);
+      for (const inserted of flattenAst(parsedNew)) {
+        insertedNodeIds.add(inserted.id);
+      }
 
       const afterFormatted = serializeAst(parsedNew);
       const firstNew = parsedNew[0];
@@ -410,6 +421,62 @@ export async function executeTurn(params: {
       }
       diffs.push(...renum.diffs);
       renumberedLabels.push(...renum.renumberedLabels);
+
+      const renumRefs = findReferencesAffectedByRenumbering(
+        astAfter,
+        renum.changes,
+        insertedNodeIds
+      );
+      affectedReferences.push(...renumRefs);
+    } else if (op.type === 'adjust_reference') {
+      if (!op.targetNodeId || !op.targetSubstring || !op.replacementSubstring) {
+        return { ok: false, error: `Operação ${op.id} de ajuste de remissão incompleta.` };
+      }
+      const target = findNodeByIdOrKey(astAfter, op.targetNodeId);
+      if (!target) {
+        return { ok: false, error: `Dispositivo-alvo "${op.targetNodeId}" não encontrado.` };
+      }
+      if (target.inAmendmentBlock) {
+        return {
+          ok: false,
+          error:
+            'LC 95/1998, art. 12: ajuste assistido de remissão não é permitido em bloco alterador de lei vigente.',
+        };
+      }
+      const matchSpan = findVerbatimSpan(target.text, op.targetSubstring);
+      if (!matchSpan) {
+        return {
+          ok: false,
+          error: `Remissão "${op.targetSubstring}" não localizada em ${target.label || target.type}.`,
+        };
+      }
+
+      const beforeFormatted = formatNodeLine(target);
+      const beforePart = target.text.slice(0, matchSpan.startOffset);
+      const afterPart = target.text.slice(matchSpan.endOffset);
+      target.text = `${beforePart}${op.replacementSubstring}${afterPart}`;
+
+      const afterFormatted = formatNodeLine(target);
+      referenceAdjustments.push({
+        turnNumber,
+        sourceNodeId: target.id,
+        sourceLabel: target.label || target.type,
+        fromText: op.targetSubstring,
+        toText: op.replacementSubstring,
+        reason:
+          op.reason ??
+          `Ajuste de remissão em técnica legislativa aprovado pelo operador (${op.targetSubstring} → ${op.replacementSubstring}).`,
+        approvedByOperator: true,
+      });
+
+      diffs.push({
+        nodeId: target.id,
+        nodeLabel: `${target.label || target.type} (ajuste de remissão)`,
+        action: 'modified',
+        beforeText: beforeFormatted,
+        afterText: afterFormatted,
+        wordDiff: computeWordDiff(beforeFormatted, afterFormatted),
+      });
     }
   }
 
@@ -434,6 +501,7 @@ export async function executeTurn(params: {
       hashAfter,
       diffs,
       affectedReferences,
+      referenceAdjustments,
       timestamp: new Date().toISOString(),
       note: combinedNote,
     },

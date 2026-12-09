@@ -14,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  AffectedReference,
   AmendmentInput,
   ASTOperation,
   LegislativeNode,
@@ -227,6 +228,33 @@ export const TurnWorkbench: React.FC<Props> = ({
         targetDescription: 'Renumeração sequencial dos artigos próprios da proposição',
         proposedBy: 'manual',
         reason: 'Renumeração controlada autorizada pelo operador (texto próprio).',
+      },
+    ]);
+  };
+
+  const findApprovedOpForRef = (ref: AffectedReference): ASTOperation | undefined =>
+    proposedOps.find(
+      (o) =>
+        o.type === 'adjust_reference' &&
+        o.targetNodeId === ref.sourceNodeId &&
+        o.targetSubstring === ref.matchedText
+    );
+
+  const handleApproveReferenceAdjustment = (ref: AffectedReference) => {
+    if (!ref.matchedText || !ref.suggestedText) return;
+    if (findApprovedOpForRef(ref)) return;
+    setProposedOps((prev) => [
+      ...prev,
+      {
+        id: `op_adjref_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        type: 'adjust_reference',
+        targetNodeId: ref.sourceNodeId,
+        targetDescription: `${ref.sourceLabel}: "${ref.matchedText}" → "${ref.suggestedText}"`,
+        targetSubstring: ref.matchedText,
+        replacementSubstring: ref.suggestedText,
+        approvedReferenceAdjustment: true,
+        proposedBy: 'manual',
+        reason: `Ajuste de remissão aprovado pelo operador: antigo ${ref.oldTargetLabel ?? ref.referencedKey} renumerado para ${ref.newTargetLabel ?? ref.suggestedText}.`,
       },
     ]);
   };
@@ -480,8 +508,11 @@ export const TurnWorkbench: React.FC<Props> = ({
                     {t.status}
                   </span>
                   <div className="help-text">
-                    {t.diffs.length} alteração(ões) · Hash:{' '}
-                    <code>{t.hashAfter.slice(0, 12)}</code>
+                    {t.diffs.length} alteração(ões)
+                    {(t.referenceAdjustments?.length ?? 0) > 0
+                      ? ` · ${t.referenceAdjustments!.length} ajuste(s) de remissão`
+                      : ''}{' '}
+                    · Hash: <code>{t.hashAfter.slice(0, 12)}</code>
                   </div>
                 </div>
                 <button
@@ -537,20 +568,65 @@ export const TurnWorkbench: React.FC<Props> = ({
           )}
 
           {previewSnapshot && previewSnapshot.affectedReferences.length > 0 && (
-            <div className="alert alert-warn">
-              <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
-              <div>
-                <strong>Atenção — Remissões Internas Afetadas:</strong> os seguintes dispositivos
-                faziam referência ao dispositivo suprimido (nenhuma palavra será alterada
-                automaticamente):
-                <ul style={{ margin: '0.35rem 0 0', paddingLeft: '1.1rem' }}>
-                  {previewSnapshot.affectedReferences.map((ref, i) => (
-                    <li key={i}>
-                      <strong>{ref.sourceLabel}:</strong> &ldquo;{ref.excerpt}...&rdquo;
-                    </li>
-                  ))}
-                </ul>
+            <div className="alert alert-warn" style={{ flexDirection: 'column', gap: '0.45rem' }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
+                <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+                <div>
+                  <strong>Atenção — Remissões Internas Afetadas ({previewSnapshot.affectedReferences.length}):</strong>{' '}
+                  nenhuma remissão é alterada automaticamente. Revise cada ocorrência abaixo e, caso
+                  refira-se a esta proposição, aprove o ajuste individual em técnica legislativa:
+                </div>
               </div>
+              <ul style={{ margin: '0.2rem 0 0', paddingLeft: '1.25rem', width: '100%' }}>
+                {previewSnapshot.affectedReferences.map((ref) => {
+                  const approvedOp = findApprovedOpForRef(ref);
+                  return (
+                    <li key={ref.id} style={{ marginBottom: '0.55rem' }}>
+                      <div>
+                        <span
+                          className={`badge ${
+                            ref.reason === 'deleted' ? 'badge-error' : 'badge-warn'
+                          }`}
+                          style={{ marginRight: 6 }}
+                        >
+                          {ref.reason === 'deleted' ? 'Supressão' : 'Renumeração'}
+                        </span>
+                        <strong>{ref.sourceLabel}:</strong> &ldquo;{ref.excerpt}&rdquo;
+                      </div>
+                      {ref.reason === 'renumbered' && ref.matchedText && ref.suggestedText && (
+                        <div className="row-gap" style={{ marginTop: '0.35rem' }}>
+                          <span style={{ fontSize: '0.8rem' }}>
+                            Antigo <strong>{ref.oldTargetLabel}</strong> →{' '}
+                            <strong>{ref.newTargetLabel}</strong>
+                          </span>
+                          {approvedOp ? (
+                            <>
+                              <span className="badge badge-ok">
+                                Ajuste aprovado ({ref.matchedText} → {ref.suggestedText})
+                              </span>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={() => handleRemoveOp(approvedOp.id)}
+                              >
+                                Desfazer ajuste
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => handleApproveReferenceAdjustment(ref)}
+                            >
+                              Aprovar ajuste (&ldquo;{ref.matchedText}&rdquo; → &ldquo;{ref.suggestedText}&rdquo;)
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           )}
 

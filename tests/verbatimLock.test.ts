@@ -83,4 +83,44 @@ describe('Trava Verbatim — Testes Adversariais de Zero Alucinação', () => {
     expect(res.valid).toBe(false);
     expect(res.violations[0].field).toBe('targetSubstring');
   });
+
+  it('BLOQUEIA adjust_reference sem aprovação explícita do operador ou com palavras arbitrárias', () => {
+    const unapproved: ASTOperation[] = [
+      {
+        id: 'op_unapproved',
+        type: 'adjust_reference',
+        targetNodeId: 'art.4',
+        targetSubstring: 'art. 3º',
+        replacementSubstring: 'art. 4º',
+        proposedBy: 'manual',
+      },
+    ];
+    expect(verifyOperationsVerbatim(unapproved, amendmentText, ast).valid).toBe(false);
+
+    const arbitraryWord: ASTOperation[] = [
+      {
+        id: 'op_arbitrary',
+        type: 'adjust_reference',
+        targetNodeId: 'art.4',
+        targetSubstring: 'art. 3º',
+        replacementSubstring: 'palavra inventada',
+        approvedReferenceAdjustment: true,
+        proposedBy: 'manual',
+      },
+    ];
+    expect(verifyOperationsVerbatim(arbitraryWord, amendmentText, ast).valid).toBe(false);
+
+    const validRefAdj: ASTOperation[] = [
+      {
+        id: 'op_valid_ref',
+        type: 'adjust_reference',
+        targetNodeId: 'art.4',
+        targetSubstring: 'art. 3º',
+        replacementSubstring: 'art. 4º',
+        approvedReferenceAdjustment: true,
+        proposedBy: 'manual',
+      },
+    ];
+    expect(verifyOperationsVerbatim(validRefAdj, amendmentText, ast).valid).toBe(true);
+  });
 });

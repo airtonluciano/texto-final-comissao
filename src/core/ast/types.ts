@@ -71,6 +71,7 @@ export type OperationType =
   | 'insert_before'
   | 'delete_node'
   | 'renumber_siblings'
+  | 'adjust_reference'
   | 'mark_prejudicada';
 
 export interface ASTOperation {
@@ -85,10 +86,12 @@ export interface ASTOperation {
   newLabel?: string;
   /** Tipo do novo nó (para insert_after / insert_before) */
   newNodeType?: NodeType;
-  /** Para replace_substring: trecho exato existente no nó-alvo */
+  /** Para replace_substring / adjust_reference: trecho exato existente no nó-alvo */
   targetSubstring?: string;
-  /** Para replace_substring: trecho exato substituto (vazio "" para supressão) */
+  /** Para replace_substring / adjust_reference: trecho exato substituto (vazio "" para supressão) */
   replacementSubstring?: string;
+  /** Confirmação explícita do operador para ajuste de remissão em técnica legislativa */
+  approvedReferenceAdjustment?: boolean;
   /** Justificativa / nota do operador ou do interpretador */
   reason?: string;
   /** Origem da proposição da operação */
@@ -130,10 +133,26 @@ export interface NodeDiff {
 }
 
 export interface AffectedReference {
+  id: string;
   sourceNodeId: string;
   sourceLabel: string;
   excerpt: string;
   referencedKey: string;
+  reason: 'deleted' | 'renumbered';
+  matchedText?: string;
+  suggestedText?: string;
+  oldTargetLabel?: string;
+  newTargetLabel?: string;
+}
+
+export interface ReferenceAdjustmentRecord {
+  turnNumber: number;
+  sourceNodeId: string;
+  sourceLabel: string;
+  fromText: string;
+  toText: string;
+  reason: string;
+  approvedByOperator: true;
 }
 
 export interface TurnSnapshot {
@@ -150,6 +169,7 @@ export interface TurnSnapshot {
   hashAfter: string;
   diffs: NodeDiff[];
   affectedReferences: AffectedReference[];
+  referenceAdjustments?: ReferenceAdjustmentRecord[];
   timestamp: string;
   note?: string;
 }
@@ -176,6 +196,7 @@ export interface VerbatimCertificate {
   initialTextHash: string;
   finalTextHash: string;
   amendmentHashes: Array<{ amendmentId: string; label: string; sha256: string; status: string }>;
+  referenceAdjustments: ReferenceAdjustmentRecord[];
   turnsApplied: number;
   turnsPrejudicadas: number;
   turnsSkipped: number;

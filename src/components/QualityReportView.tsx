@@ -149,12 +149,34 @@ export const QualityReportView: React.FC<Props> = ({ session, report }) => {
                   Total de palavras no texto final: <strong>{report.certificate.totalWordsFinal}</strong>{' '}
                   · Palavras externas: <strong>{report.certificate.externalWordsCount}</strong> ·
                   Turnos efetivados: <strong>{report.certificate.turnsApplied}</strong> ·
-                  Prejudicadas: <strong>{report.certificate.turnsPrejudicadas}</strong>
+                  Prejudicadas: <strong>{report.certificate.turnsPrejudicadas}</strong> ·
+                  Ajustes de remissão aprovados:{' '}
+                  <strong>{report.certificate.referenceAdjustments.length}</strong>
                 </div>
                 <div style={{ fontSize: '0.75rem', wordBreak: 'break-all' }}>
                   SHA-256 Inicial: <code>{report.certificate.initialTextHash.slice(0, 24)}…</code> ·
                   SHA-256 Final: <code>{report.certificate.finalTextHash.slice(0, 24)}…</code>
                 </div>
+                {report.certificate.referenceAdjustments.length > 0 && (
+                  <div
+                    style={{
+                      marginTop: '0.35rem',
+                      paddingTop: '0.4rem',
+                      borderTop: '1px solid rgba(15, 118, 110, 0.25)',
+                      fontSize: '0.78rem',
+                    }}
+                  >
+                    <strong>Ajustes de Remissão em Técnica Legislativa (aprovados individualmente):</strong>
+                    <ul style={{ margin: '0.25rem 0 0', paddingLeft: '1.1rem' }}>
+                      {report.certificate.referenceAdjustments.map((adj, idx) => (
+                        <li key={idx}>
+                          <strong>Turno {adj.turnNumber} · {adj.sourceLabel}:</strong>{' '}
+                          <code>{adj.fromText}</code> → <code>{adj.toText}</code> ({adj.reason})
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
 
               {/* Filtros */}
