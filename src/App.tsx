@@ -12,11 +12,18 @@ import {
 import {
   AmendmentInput,
   ConsolidationSession,
+  DismissedAlertRecord,
+  FinalRevisionRecord,
+  LegislativeNode,
   LlmConfig,
   QualityReport,
   TurnSnapshot,
 } from './core/ast/types';
-import { parseLegislativeText, resetParserIdCounter } from './core/ast/parser';
+import {
+  cloneAst,
+  parseLegislativeText,
+  resetParserIdCounter,
+} from './core/ast/parser';
 import { generateQualityReport } from './core/auditor/lc95Auditor';
 import { loadSessionOffline, saveSessionOffline } from './io/storage';
 import { DemoCase } from './data/demoSamples';
@@ -82,16 +89,24 @@ export const App: React.FC = () => {
     }
   }, [session]);
 
-  // Recalcula o relatório determinístico das 3 camadas ao abrir a aba de Relatório
+  // Recalcula integralmente o relatório determinístico das 3 camadas ao abrir ou revisar o texto final
   useEffect(() => {
     if (step !== 'report' || !session) return;
     let cancelled = false;
     (async () => {
+      const postTurnsAst =
+        session.postTurnsAst ??
+        (session.turns.length > 0
+          ? session.turns[session.turns.length - 1].astAfter
+          : session.initialAst);
       const q = await generateQualityReport({
         initialText: session.initialText,
         finalAst: session.currentAst,
         turns: session.turns,
         allowedRenumberedLabels,
+        postTurnsAst,
+        finalRevisions: session.finalRevisions ?? [],
+        dismissedAlerts: session.dismissedAlerts ?? [],
       });
       if (!cancelled) setReport(q);
     })();
@@ -123,6 +138,9 @@ export const App: React.FC = () => {
       initialAst,
       amendments,
       turns: [],
+      postTurnsAst: cloneAst(initialAst),
+      finalRevisions: [],
+      dismissedAlerts: [],
       currentAst: initialAst,
     };
     setSession(newSession);
@@ -136,6 +154,9 @@ export const App: React.FC = () => {
       ...session,
       updatedAt: new Date().toISOString(),
       turns: [...session.turns, snapshot],
+      postTurnsAst: cloneAst(snapshot.astAfter),
+      finalRevisions: [],
+      dismissedAlerts: [],
       currentAst: snapshot.astAfter,
     };
     setSession(updated);
@@ -155,7 +176,75 @@ export const App: React.FC = () => {
       ...session,
       updatedAt: new Date().toISOString(),
       turns: keptTurns,
+      postTurnsAst: cloneAst(restoredAst),
+      finalRevisions: [],
+      dismissedAlerts: [],
       currentAst: restoredAst,
+    });
+  };
+
+  const handleApplyFinalRevision = (nextAst: LegislativeNode[], record: FinalRevisionRecord) => {
+    if (!session) return;
+    const basePostTurns =
+      session.postTurnsAst ??
+      (session.turns.length > 0
+        ? session.turns[session.turns.length - 1].astAfter
+        : session.initialAst);
+    setSession({
+      ...session,
+      updatedAt: new Date().toISOString(),
+      postTurnsAst: basePostTurns,
+      finalRevisions: [...(session.finalRevisions ?? []), record],
+      currentAst: nextAst,
+    });
+  };
+
+  const handleUndoLastFinalRevision = () => {
+    if (!session || !(session.finalRevisions?.length)) return;
+    const revs = session.finalRevisions;
+    const last = revs[revs.length - 1];
+    setSession({
+      ...session,
+      updatedAt: new Date().toISOString(),
+      finalRevisions: revs.slice(0, -1),
+      currentAst: cloneAst(last.astBefore),
+    });
+  };
+
+  const handleRevertAllFinalRevisions = () => {
+    if (!session) return;
+    const basePostTurns =
+      session.postTurnsAst ??
+      (session.turns.length > 0
+        ? session.turns[session.turns.length - 1].astAfter
+        : session.initialAst);
+    setSession({
+      ...session,
+      updatedAt: new Date().toISOString(),
+      finalRevisions: [],
+      currentAst: cloneAst(basePostTurns),
+    });
+  };
+
+  const handleDismissAlert = (record: DismissedAlertRecord) => {
+    if (!session) return;
+    const existing = session.dismissedAlerts ?? [];
+    if (existing.some((d) => d.findingKey === record.findingKey)) return;
+    setSession({
+      ...session,
+      updatedAt: new Date().toISOString(),
+      dismissedAlerts: [...existing, record],
+    });
+  };
+
+  const handleRestoreDismissedAlert = (findingKey: string) => {
+    if (!session) return;
+    setSession({
+      ...session,
+      updatedAt: new Date().toISOString(),
+      dismissedAlerts: (session.dismissedAlerts ?? []).filter(
+        (d) => d.findingKey !== findingKey
+      ),
     });
   };
 
@@ -165,6 +254,12 @@ export const App: React.FC = () => {
       const parsed = JSON.parse(text) as ConsolidationSession;
       if (!parsed.initialText || !Array.isArray(parsed.currentAst)) {
         throw new Error('Arquivo JSON de sessão inválido.');
+      }
+      if (!parsed.postTurnsAst) {
+        parsed.postTurnsAst =
+          parsed.turns && parsed.turns.length > 0
+            ? parsed.turns[parsed.turns.length - 1].astAfter
+            : parsed.initialAst;
       }
       setSession(parsed);
       setTitle(parsed.title);
@@ -282,7 +377,15 @@ export const App: React.FC = () => {
         )}
 
         {step === 'report' && session && (
-          <QualityReportView session={session} report={report} />
+          <QualityReportView
+            session={session}
+            report={report}
+            onApplyFinalRevision={handleApplyFinalRevision}
+            onUndoLastFinalRevision={handleUndoLastFinalRevision}
+            onRevertAllFinalRevisions={handleRevertAllFinalRevisions}
+            onDismissAlert={handleDismissAlert}
+            onRestoreDismissedAlert={handleRestoreDismissedAlert}
+          />
         )}
       </main>
 

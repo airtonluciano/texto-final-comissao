@@ -346,7 +346,10 @@ export function runStructuralAudit(ast: LegislativeNode[]): AuditFinding[] {
     // 3g. Art. 12, III, "d": Artigos alteradores em bloco entre aspas devem ter (NR) ao final
     if (node.inAmendmentBlock && node.type === 'artigo') {
       const subtree = flattenAst([node]);
-      const nrCount = subtree.filter((n) => /\(NR\)/.test(n.text)).length;
+      const nrCount = subtree.reduce(
+        (acc, n) => acc + (n.text.match(/\(NR\)/g)?.length ?? 0),
+        0
+      );
       if (nrCount === 0) {
         findings.push({
           ruleId: 'LC95-ART12-IIID-NR-AUSENTE',

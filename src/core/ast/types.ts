@@ -177,7 +177,16 @@ export interface TurnSnapshot {
 export type AuditSeverity = 'error' | 'warning' | 'ok';
 export type AuditLayer = 'structural_lc95' | 'drafting_art11' | 'verbatim_integrity';
 
+export interface AuditFindingExtra {
+  fromText?: string;
+  toText?: string;
+  oldTargetLabel?: string;
+  newTargetLabel?: string;
+  turnNumber?: number;
+}
+
 export interface AuditFinding {
+  findingKey?: string;
   ruleId: string;
   layer: AuditLayer;
   severity: AuditSeverity;
@@ -186,17 +195,70 @@ export interface AuditFinding {
   nodeLabel?: string;
   message: string;
   recommendation?: string;
+  extra?: AuditFindingExtra;
 }
 
+export type FinalRevisionKind = 'mechanical_lc95' | 'manual_content';
+
+export interface FinalRevisionRecord {
+  id: string;
+  kind: FinalRevisionKind;
+  ruleId: string;
+  lc95Reference: string;
+  nodeId: string;
+  nodeLabel: string;
+  summary: string;
+  beforeText: string;
+  afterText: string;
+  wordDiff: WordDiffChunk[];
+  introducedTokens: string[];
+  timestamp: string;
+  astBefore: LegislativeNode[];
+}
+
+export interface DismissedAlertRecord {
+  findingKey: string;
+  ruleId: string;
+  nodeLabel?: string;
+  reason: string;
+  timestamp: string;
+}
+
+export interface MechanicalFixProposal {
+  findingKey: string;
+  ruleId: string;
+  lc95Reference: string;
+  nodeId: string;
+  nodeLabel: string;
+  actionLabel: string;
+  beforeText: string;
+  afterText: string;
+  wordDiff: WordDiffChunk[];
+  newAst: LegislativeNode[];
+}
+
+export type IntegrityCertificateStatus =
+  | 'strict_verbatim'
+  | 'verbatim_with_mechanical_fixes'
+  | 'manual_final_revision'
+  | 'violation';
+
 export interface VerbatimCertificate {
+  status: IntegrityCertificateStatus;
   passed: boolean;
   externalWordsCount: number;
   externalTokens: string[];
   totalWordsFinal: number;
   initialTextHash: string;
+  postTurnsTextHash: string;
+  postTurnsPassed: boolean;
+  postTurnsExternalWordsCount: number;
   finalTextHash: string;
   amendmentHashes: Array<{ amendmentId: string; label: string; sha256: string; status: string }>;
   referenceAdjustments: ReferenceAdjustmentRecord[];
+  mechanicalRevisions: FinalRevisionRecord[];
+  manualRevisions: FinalRevisionRecord[];
+  manualExternalTokens: string[];
   turnsApplied: number;
   turnsPrejudicadas: number;
   turnsSkipped: number;
@@ -225,6 +287,9 @@ export interface ConsolidationSession {
   initialAst: LegislativeNode[];
   amendments: AmendmentInput[];
   turns: TurnSnapshot[];
+  postTurnsAst?: LegislativeNode[];
+  finalRevisions?: FinalRevisionRecord[];
+  dismissedAlerts?: DismissedAlertRecord[];
   currentAst: LegislativeNode[];
 }
 

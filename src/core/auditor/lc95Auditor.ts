@@ -1,5 +1,8 @@
 import {
   AuditFinding,
+  DismissedAlertRecord,
+  FinalRevisionRecord,
+  IntegrityCertificateStatus,
   LegislativeNode,
   QualityReport,
   ReferenceAdjustmentRecord,
@@ -12,42 +15,66 @@ import { auditGlobalTokenProvenance, sha256Hex } from '../verbatim/provenance';
 import { findVerbatimSpan } from '../verbatim/verbatimLock';
 import { runStructuralAudit } from './structuralRules';
 import { runDraftingAudit } from './draftingRules';
+import { buildFindingKey } from './finalReviewEngine';
 
 /**
  * Executa a Auditoria Completa em 3 Camadas (100% determinística) conforme a LC nº 95/1998:
  * 1) Conformidade Estrutural Obrigatória (Arts. 3º–10º e 12º)
  * 2) Alertas Formais e de Remissão (Art. 11, incluindo remissões deslocadas por renumeração)
- * 3) Certificado de Integridade Verbatim (0 palavras externas + ajustes de técnica legislativa aprovados + SHA-256)
+ * 3) Certificado de Integridade Verbatim com cadeia de 3 hashes SHA-256
+ *    (Inicial -> Consolidado Verbatim Pós-Turnos -> Texto Final)
  */
 export async function generateQualityReport(params: {
   initialText: string;
   finalAst: LegislativeNode[];
   turns: TurnSnapshot[];
   allowedRenumberedLabels?: string[];
+  postTurnsAst?: LegislativeNode[];
+  finalRevisions?: FinalRevisionRecord[];
+  dismissedAlerts?: DismissedAlertRecord[];
 }): Promise<QualityReport> {
-  const { initialText, finalAst, turns, allowedRenumberedLabels = [] } = params;
+  const {
+    initialText,
+    finalAst,
+    turns,
+    allowedRenumberedLabels = [],
+    postTurnsAst,
+    finalRevisions = [],
+    dismissedAlerts = [],
+  } = params;
 
+  const resolvedPostTurnsAst =
+    postTurnsAst ??
+    (finalRevisions.length > 0
+      ? finalRevisions[0].astBefore
+      : turns.length > 0
+        ? turns[turns.length - 1].astAfter
+        : finalAst);
+
+  const postTurnsText = serializeAst(resolvedPostTurnsAst);
   const finalText = serializeAst(finalAst);
+
   const structuralFindings = runStructuralAudit(finalAst);
   const draftingFindings = runDraftingAudit(finalAst);
 
   const appliedTurns = turns.filter((t) => t.status === 'applied');
   const prejudicadas = turns.filter((t) => t.status === 'prejudicada');
   const skipped = turns.filter((t) => t.status === 'skipped');
+  const appliedTurnsTexts = appliedTurns.map((t) => t.amendmentRawText);
 
-  // Coleta automática de rótulos renumerados e ajustes de remissão aprovados pelo operador nos turnos
+  // Coleta automática de rótulos renumerados e ajustes de remissão aprovados nos turnos
   const allReferenceAdjustments: ReferenceAdjustmentRecord[] = [];
-  const allTechnicalTokens: string[] = [...allowedRenumberedLabels];
+  const turnTechnicalTokens: string[] = [...allowedRenumberedLabels];
 
   for (const turn of appliedTurns) {
     for (const d of turn.diffs) {
       if (d.action === 'renumbered' && d.nodeLabel) {
-        allTechnicalTokens.push(d.nodeLabel);
+        turnTechnicalTokens.push(d.nodeLabel);
       }
     }
     for (const adj of turn.referenceAdjustments ?? []) {
       allReferenceAdjustments.push(adj);
-      allTechnicalTokens.push(adj.toText);
+      turnTechnicalTokens.push(adj.toText);
     }
   }
 
@@ -80,20 +107,55 @@ export async function generateQualityReport(params: {
         recommendation: ref.suggestedText
           ? `Verifique se a remissão refere-se a esta proposição; em caso positivo, ajuste "${ref.matchedText}" para "${ref.suggestedText}" (ou confirme se refere-se a diploma externo).`
           : 'Verifique se a remissão deve ser atualizada em redação final.',
+        extra: {
+          fromText: ref.matchedText,
+          toText: ref.suggestedText,
+          oldTargetLabel: ref.oldTargetLabel,
+          newTargetLabel: ref.newTargetLabel,
+          turnNumber: turn.turnNumber,
+        },
       });
     }
   }
 
-  // Camada 3: Certificado de Integridade Verbatim
-  const provenance = auditGlobalTokenProvenance(
+  // Camada 3: Verificação separada da Base Pós-Turnos e do Texto Final (3 hashes)
+  const postTurnsProvenance = auditGlobalTokenProvenance(
+    postTurnsText,
+    initialText,
+    appliedTurnsTexts,
+    turnTechnicalTokens
+  );
+  const postTurnsPassed = postTurnsProvenance.externalWordsCount === 0;
+
+  const mechanicalRevisions = finalRevisions.filter((r) => r.kind === 'mechanical_lc95');
+  const manualRevisions = finalRevisions.filter((r) => r.kind === 'manual_content');
+
+  const technicalTokensWithMechanical = [
+    ...turnTechnicalTokens,
+    ...mechanicalRevisions.flatMap((r) => [...r.introducedTokens, r.afterText]),
+  ];
+
+  const manualAuditTokens = manualRevisions.flatMap((r) => r.introducedTokens);
+
+  const manualDiffProvenance = auditGlobalTokenProvenance(
     finalText,
     initialText,
-    appliedTurns.map((t) => t.amendmentRawText),
-    allTechnicalTokens
+    appliedTurnsTexts,
+    technicalTokensWithMechanical
+  );
+  const manualExternalTokens =
+    manualRevisions.length > 0 ? manualDiffProvenance.externalTokens : [];
+
+  const finalUnexplainedProvenance = auditGlobalTokenProvenance(
+    finalText,
+    initialText,
+    appliedTurnsTexts,
+    [...technicalTokensWithMechanical, ...manualAuditTokens]
   );
 
-  const [initialTextHash, finalTextHash, amendmentHashes] = await Promise.all([
+  const [initialTextHash, postTurnsTextHash, finalTextHash, amendmentHashes] = await Promise.all([
     sha256Hex(initialText),
+    sha256Hex(postTurnsText),
     sha256Hex(finalText),
     Promise.all(
       turns.map(async (t) => ({
@@ -105,50 +167,98 @@ export async function generateQualityReport(params: {
     ),
   ]);
 
+  const unexplainedCount = finalUnexplainedProvenance.externalWordsCount;
+  const passed = postTurnsPassed && unexplainedCount === 0;
+
+  let status: IntegrityCertificateStatus;
+  if (!passed) {
+    status = 'violation';
+  } else if (manualRevisions.length > 0) {
+    status = 'manual_final_revision';
+  } else if (mechanicalRevisions.length > 0 || allReferenceAdjustments.length > 0) {
+    status = 'verbatim_with_mechanical_fixes';
+  } else {
+    status = 'strict_verbatim';
+  }
+
   const certificate: VerbatimCertificate = {
-    passed: provenance.externalWordsCount === 0,
-    externalWordsCount: provenance.externalWordsCount,
-    externalTokens: provenance.externalTokens,
-    totalWordsFinal: provenance.totalWordsFinal,
+    status,
+    passed,
+    externalWordsCount: unexplainedCount,
+    externalTokens: finalUnexplainedProvenance.externalTokens,
+    totalWordsFinal: finalUnexplainedProvenance.totalWordsFinal,
     initialTextHash,
+    postTurnsTextHash,
+    postTurnsPassed,
+    postTurnsExternalWordsCount: postTurnsProvenance.externalWordsCount,
     finalTextHash,
     amendmentHashes,
     referenceAdjustments: allReferenceAdjustments,
+    mechanicalRevisions,
+    manualRevisions,
+    manualExternalTokens,
     turnsApplied: appliedTurns.length,
     turnsPrejudicadas: prejudicadas.length,
     turnsSkipped: skipped.length,
     generatedAt: new Date().toISOString(),
   };
 
-  const adjSuffix =
-    allReferenceAdjustments.length > 0
-      ? ` (com ${allReferenceAdjustments.length} ajuste(s) de remissão em técnica legislativa explicitamente aprovado(s) pelo operador)`
-      : '';
+  let verbatimFinding: AuditFinding;
+  if (!passed) {
+    const failedTokens = !postTurnsPassed
+      ? postTurnsProvenance.externalTokens
+      : finalUnexplainedProvenance.externalTokens;
+    const failedCount = !postTurnsPassed
+      ? postTurnsProvenance.externalWordsCount
+      : unexplainedCount;
+    verbatimFinding = {
+      ruleId: 'VERBATIM-VIOLACAO-EXTERNO',
+      layer: 'verbatim_integrity',
+      severity: 'error',
+      lc95Reference: 'Integridade Verbatim',
+      message: `VIOLAÇÃO VERBATIM: detectados ${failedCount} termo(s) não rastreados às fontes ou revisões auditadas (${failedTokens.slice(0, 10).join(', ')}).`,
+    };
+  } else if (status === 'manual_final_revision') {
+    verbatimFinding = {
+      ruleId: 'VERBATIM-REVISAO-MANUAL-AUDITADA',
+      layer: 'verbatim_integrity',
+      severity: 'ok',
+      lc95Reference: 'Integridade Verbatim & Redação Final',
+      message: `Base pós-turnos 100% Verbatim (0 palavras externas) + ${manualRevisions.length} edição(ões) manual(is) de Redação Final auditada(s) (${manualExternalTokens.length} termo(s) novo(s) rastreado(s)).`,
+    };
+  } else if (status === 'verbatim_with_mechanical_fixes') {
+    const mechCount = mechanicalRevisions.length + allReferenceAdjustments.length;
+    verbatimFinding = {
+      ruleId: 'VERBATIM-ZERO-EXTERNO',
+      layer: 'verbatim_integrity',
+      severity: 'ok',
+      lc95Reference: 'Integridade Verbatim',
+      message: `Certificado Verbatim aprovado: 0 palavras externas entre os ${certificate.totalWordsFinal} termos do texto final (com ${mechCount} ajuste(s) formal(is) de técnica legislativa LC 95/98 aprovado(s)).`,
+    };
+  } else {
+    verbatimFinding = {
+      ruleId: 'VERBATIM-ZERO-EXTERNO',
+      layer: 'verbatim_integrity',
+      severity: 'ok',
+      lc95Reference: 'Integridade Verbatim',
+      message: `Certificado Verbatim Estrito aprovado: 0 palavras externas entre os ${certificate.totalWordsFinal} termos do texto final.`,
+    };
+  }
 
-  const verbatimFindings: AuditFinding[] = [
-    certificate.passed
-      ? {
-          ruleId: 'VERBATIM-ZERO-EXTERNO',
-          layer: 'verbatim_integrity',
-          severity: 'ok',
-          lc95Reference: 'Integridade Verbatim',
-          message: `Certificado Verbatim aprovado: 0 palavras externas entre os ${certificate.totalWordsFinal} termos do texto final${adjSuffix}.`,
-        }
-      : {
-          ruleId: 'VERBATIM-VIOLACAO-EXTERNO',
-          layer: 'verbatim_integrity',
-          severity: 'error',
-          lc95Reference: 'Integridade Verbatim',
-          message: `VIOLAÇÃO VERBATIM: detectados ${certificate.externalWordsCount} termo(s) não rastreados ao texto inicial ou às emendas (${certificate.externalTokens.slice(0, 10).join(', ')}).`,
-        },
-  ];
-
-  const findings = [
-    ...verbatimFindings,
+  const dismissedSet = new Set(dismissedAlerts.map((d) => d.findingKey));
+  const rawFindings = [
+    verbatimFinding,
     ...structuralFindings,
     ...draftingFindings,
     ...displacedRefFindings,
-  ];
+  ].map((f) => ({
+    ...f,
+    findingKey: f.findingKey ?? buildFindingKey(f),
+  }));
+
+  const findings = rawFindings.filter(
+    (f) => f.severity === 'ok' || !dismissedSet.has(f.findingKey!)
+  );
 
   const errors = findings.filter((f) => f.severity === 'error').length;
   const warnings = findings.filter((f) => f.severity === 'warning').length;
