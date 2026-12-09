@@ -1,0 +1,218 @@
+export type NodeType =
+  | 'epigrafe'
+  | 'ementa'
+  | 'preambulo'
+  | 'parte'
+  | 'livro'
+  | 'titulo'
+  | 'capitulo'
+  | 'secao'
+  | 'subsecao'
+  | 'artigo'
+  | 'paragrafo'
+  | 'inciso'
+  | 'alinea'
+  | 'item'
+  | 'bloco_alteracao'
+  | 'fecho'
+  | 'texto_livre';
+
+export interface ProvenanceSpan {
+  sourceType: 'initial_text' | 'amendment';
+  sourceId: string;
+  turnNumber: number;
+  startOffset: number;
+  endOffset: number;
+}
+
+export interface LegislativeNode {
+  id: string;
+  type: NodeType;
+  /** Rótulo/marcador exato no texto (ex.: "Art. 1º", "§ 2º", "Parágrafo único.", "III –", "a)") */
+  label: string;
+  /** Chave normalizada para endereçamento (ex.: "art.1", "art.1.par.2", "art.1.inc.III") */
+  normalizedKey: string;
+  /** Conteúdo literal exato do dispositivo (sem o label) */
+  text: string;
+  /** Linha original completa para reconstrução fiel */
+  rawLine: string;
+  /** Verdadeiro quando o nó pertence a bloco entre aspas alterando lei vigente (Art. 12 LC 95/98) */
+  inAmendmentBlock: boolean;
+  /** Indica se a linha inicia ou fecha aspas de bloco alterador */
+  quotePrefix?: string;
+  quoteSuffix?: string;
+  status: 'active' | 'revoked' | 'vetoed';
+  hasNR?: boolean;
+  /** Indicação numérica/simbólica extraída para validação de sequência */
+  ordinalNumber?: number;
+  alphaSuffix?: string; // Ex.: "A" em "Art. 5º-A"
+  isUniqueParagraph?: boolean;
+  children: LegislativeNode[];
+  provenance: ProvenanceSpan[];
+}
+
+export interface LegislativeDocument {
+  id: string;
+  title: string;
+  rawInitialText: string;
+  nodes: LegislativeNode[];
+}
+
+export interface AmendmentInput {
+  id: string;
+  label: string; // Ex.: "Emenda nº 1", "Emenda de Plenário nº 3"
+  rawText: string;
+}
+
+export type OperationType =
+  | 'replace_node'
+  | 'replace_substring'
+  | 'insert_after'
+  | 'insert_before'
+  | 'delete_node'
+  | 'renumber_siblings'
+  | 'mark_prejudicada';
+
+export interface ASTOperation {
+  id: string;
+  type: OperationType;
+  /** ID do nó-alvo na AST atual (ou normalizedKey resolvível) */
+  targetNodeId?: string;
+  targetDescription?: string;
+  /** Novo texto literal (para replace_node / insert_after / insert_before) */
+  newText?: string;
+  /** Novo rótulo literal (para insert_after / insert_before, ex.: "Art. 5º-A" ou "§ 3º") */
+  newLabel?: string;
+  /** Tipo do novo nó (para insert_after / insert_before) */
+  newNodeType?: NodeType;
+  /** Para replace_substring: trecho exato existente no nó-alvo */
+  targetSubstring?: string;
+  /** Para replace_substring: trecho exato substituto (vazio "" para supressão) */
+  replacementSubstring?: string;
+  /** Justificativa / nota do operador ou do interpretador */
+  reason?: string;
+  /** Origem da proposição da operação */
+  proposedBy: 'deterministic' | 'llm_byok' | 'manual';
+  /** Confiança (0..1) quando gerada automaticamente */
+  confidence?: number;
+}
+
+export interface VerbatimViolation {
+  operationId: string;
+  field: 'newText' | 'newLabel' | 'replacementSubstring' | 'targetSubstring';
+  offendingText: string;
+  message: string;
+}
+
+export interface VerbatimCheckResult {
+  valid: boolean;
+  violations: VerbatimViolation[];
+  verifiedSpans: Array<{
+    operationId: string;
+    startOffset: number;
+    endOffset: number;
+    matchedText: string;
+  }>;
+}
+
+export interface WordDiffChunk {
+  kind: 'equal' | 'added' | 'removed';
+  text: string;
+}
+
+export interface NodeDiff {
+  nodeId: string;
+  nodeLabel: string;
+  action: 'modified' | 'added' | 'removed' | 'renumbered';
+  beforeText: string;
+  afterText: string;
+  wordDiff: WordDiffChunk[];
+}
+
+export interface AffectedReference {
+  sourceNodeId: string;
+  sourceLabel: string;
+  excerpt: string;
+  referencedKey: string;
+}
+
+export interface TurnSnapshot {
+  turnNumber: number;
+  amendmentId: string;
+  amendmentLabel: string;
+  amendmentRawText: string;
+  status: 'applied' | 'prejudicada' | 'skipped';
+  operations: ASTOperation[];
+  interpreterMode: 'deterministic' | 'llm_byok' | 'manual';
+  astBefore: LegislativeNode[];
+  astAfter: LegislativeNode[];
+  hashBefore: string;
+  hashAfter: string;
+  diffs: NodeDiff[];
+  affectedReferences: AffectedReference[];
+  timestamp: string;
+  note?: string;
+}
+
+export type AuditSeverity = 'error' | 'warning' | 'ok';
+export type AuditLayer = 'structural_lc95' | 'drafting_art11' | 'verbatim_integrity';
+
+export interface AuditFinding {
+  ruleId: string;
+  layer: AuditLayer;
+  severity: AuditSeverity;
+  lc95Reference: string;
+  nodeId?: string;
+  nodeLabel?: string;
+  message: string;
+  recommendation?: string;
+}
+
+export interface VerbatimCertificate {
+  passed: boolean;
+  externalWordsCount: number;
+  externalTokens: string[];
+  totalWordsFinal: number;
+  initialTextHash: string;
+  finalTextHash: string;
+  amendmentHashes: Array<{ amendmentId: string; label: string; sha256: string; status: string }>;
+  turnsApplied: number;
+  turnsPrejudicadas: number;
+  turnsSkipped: number;
+  generatedAt: string;
+}
+
+export interface QualityReport {
+  score: number; // 0..100
+  grade: 'A' | 'B' | 'C' | 'D' | 'F';
+  summary: {
+    errors: number;
+    warnings: number;
+    passedChecks: number;
+  };
+  findings: AuditFinding[];
+  certificate: VerbatimCertificate;
+}
+
+export interface ConsolidationSession {
+  version: string;
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  initialText: string;
+  initialAst: LegislativeNode[];
+  amendments: AmendmentInput[];
+  turns: TurnSnapshot[];
+  currentAst: LegislativeNode[];
+}
+
+export type LlmProviderType = 'gemini' | 'openai_compatible';
+
+export interface LlmConfig {
+  enabled: boolean;
+  provider: LlmProviderType;
+  model: string;
+  /** Endpoint customizado (ex.: https://api.openai.com/v1, https://openrouter.ai/api/v1, http://localhost:11434/v1) */
+  baseUrl?: string;
+}

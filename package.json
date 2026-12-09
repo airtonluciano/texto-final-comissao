@@ -1,0 +1,30 @@
+{
+  "name": "consolidador-legislativo",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Consolidador determinístico de textos finais legislativos conforme a Lei Complementar nº 95/1998 (PWA 100% offline-first)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "docx": "^9.5.0",
+    "lucide-react": "^0.511.0",
+    "mammoth": "^1.9.1",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vite-plugin-pwa": "^1.0.0",
+    "vitest": "^3.1.4"
+  }
+}

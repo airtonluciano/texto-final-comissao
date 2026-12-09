@@ -1,0 +1,277 @@
+import React, { useState } from 'react';
+import { KeyRound, Lock, ShieldAlert, Trash2, Unlock, X } from 'lucide-react';
+import { LlmConfig, LlmProviderType } from '../core/ast/types';
+import {
+  clearEncryptedVault,
+  hasEncryptedVault,
+  saveApiKeyEncrypted,
+  unlockApiKeyEncrypted,
+} from '../io/keyVault';
+
+interface Props {
+  config: LlmConfig;
+  activeApiKey: string;
+  onSaveConfig: (config: LlmConfig, apiKey: string) => void;
+  onClearKey: () => void;
+  onClose: () => void;
+}
+
+export const LlmSettingsModal: React.FC<Props> = ({
+  config,
+  activeApiKey,
+  onSaveConfig,
+  onClearKey,
+  onClose,
+}) => {
+  const [enabled, setEnabled] = useState(config.enabled);
+  const [provider, setProvider] = useState<LlmProviderType>(config.provider);
+  const [model, setModel] = useState(config.model);
+  const [baseUrl, setBaseUrl] = useState(config.baseUrl ?? 'https://api.openai.com/v1');
+  const [apiKey, setApiKey] = useState(activeApiKey);
+
+  // Proteção opcional com PIN (AES-GCM 256-bit)
+  const [persistWithPin, setPersistWithPin] = useState(false);
+  const [pin, setPin] = useState('');
+  const [unlockPin, setUnlockPin] = useState('');
+  const [vaultExists, setVaultExists] = useState(hasEncryptedVault());
+  const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+
+  const handleProviderChange = (next: LlmProviderType) => {
+    setProvider(next);
+    if (next === 'gemini') {
+      setModel('gemini-2.5-flash');
+    } else {
+      setModel('gpt-4o-mini');
+      if (!baseUrl) setBaseUrl('https://api.openai.com/v1');
+    }
+  };
+
+  const handleUnlockVault = async () => {
+    setStatusMsg(null);
+    try {
+      const decrypted = await unlockApiKeyEncrypted(unlockPin);
+      setApiKey(decrypted);
+      setEnabled(true);
+      setUnlockPin('');
+      setStatusMsg({ kind: 'ok', text: 'Chave desbloqueada em memória para esta sessão.' });
+    } catch (err) {
+      setStatusMsg({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Erro ao desbloquear cofre.',
+      });
+    }
+  };
+
+  const handleDeleteVault = () => {
+    clearEncryptedVault();
+    setVaultExists(false);
+    setApiKey('');
+    onClearKey();
+    setStatusMsg({ kind: 'ok', text: 'Cofre cifrado removido deste navegador.' });
+  };
+
+  const handleApply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStatusMsg(null);
+
+    if (enabled && persistWithPin) {
+      try {
+        await saveApiKeyEncrypted(apiKey.trim(), pin);
+        setVaultExists(true);
+        setPin('');
+      } catch (err) {
+        setStatusMsg({
+          kind: 'error',
+          text: err instanceof Error ? err.message : 'Não foi possível cifrar a chave.',
+        });
+        return;
+      }
+    }
+
+    onSaveConfig(
+      {
+        enabled,
+        provider,
+        model: model.trim() || (provider === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini'),
+        baseUrl: provider === 'openai_compatible' ? baseUrl.trim() : undefined,
+      },
+      apiKey.trim()
+    );
+    onClose();
+  };
+
+  return (
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Configuração BYOK">
+      <div className="modal-panel">
+        <div className="card-header">
+          <h3>
+            <KeyRound size={18} /> Conector LLM Opcional (BYOK) &amp; Proteção de Chave
+          </h3>
+          <button type="button" className="btn btn-sm" onClick={onClose} aria-label="Fechar">
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="alert alert-ok">
+          <Lock size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+          <div>
+            <strong>Isolamento e Segurança:</strong> o aplicativo roda 100% no seu navegador. Sua API
+            Key <strong>nunca</strong> é enviada a nenhum servidor intermediário, <strong>nunca</strong>{' '}
+            entra em projetos salvos ou exportados, e por padrão fica <strong>apenas em memória RAM</strong>{' '}
+            (apagada ao fechar/recarregar a aba — seguro para computadores compartilhados).
+          </div>
+        </div>
+
+        <div className="alert alert-warn">
+          <ShieldAlert size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+          <div>
+            <strong>System Prompt Imutável + Trava Verbatim:</strong> o LLM atua apenas como extrator
+            de comandos estruturados. Toda resposta passa pela Trava Verbatim determinística. Recomendamos
+            usar uma chave dedicada com <strong>limite mensal de gasto (budget cap)</strong> no provedor.
+          </div>
+        </div>
+
+        {statusMsg && (
+          <div className={`alert ${statusMsg.kind === 'ok' ? 'alert-ok' : 'alert-error'}`}>
+            {statusMsg.text}
+          </div>
+        )}
+
+        {vaultExists && !apiKey && (
+          <div className="card" style={{ marginBottom: '0.9rem', background: '#f8fafc' }}>
+            <div className="field-group" style={{ marginBottom: '0.5rem' }}>
+              <label>Desbloquear chave cifrada salva neste navegador (AES-GCM)</label>
+              <div className="row-gap">
+                <input
+                  type="password"
+                  placeholder="Digite seu PIN"
+                  value={unlockPin}
+                  onChange={(e) => setUnlockPin(e.target.value)}
+                  style={{ flex: 1 }}
+                />
+                <button type="button" className="btn btn-accent btn-sm" onClick={handleUnlockVault}>
+                  <Unlock size={14} /> Desbloquear
+                </button>
+                <button type="button" className="btn btn-danger btn-sm" onClick={handleDeleteVault}>
+                  <Trash2 size={14} /> Apagar cofre
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <form onSubmit={handleApply}>
+          <div className="field-group">
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(e) => setEnabled(e.target.checked)}
+              />
+              Habilitar interpretação assistida por LLM (opcional; o modo offline continua sempre disponível)
+            </label>
+          </div>
+
+          {enabled && (
+            <>
+              <div className="field-group">
+                <label htmlFor="llm-provider">Provedor</label>
+                <select
+                  id="llm-provider"
+                  value={provider}
+                  onChange={(e) => handleProviderChange(e.target.value as LlmProviderType)}
+                >
+                  <option value="gemini">Google Gemini API (Recomendado — Gemini 2.5 Flash)</option>
+                  <option value="openai_compatible">
+                    Endpoint OpenAI-compatível (OpenAI, OpenRouter, Groq, Ollama local)
+                  </option>
+                </select>
+              </div>
+
+              {provider === 'openai_compatible' && (
+                <div className="field-group">
+                  <label htmlFor="llm-baseurl">URL Base do Endpoint</label>
+                  <input
+                    id="llm-baseurl"
+                    type="text"
+                    value={baseUrl}
+                    onChange={(e) => setBaseUrl(e.target.value)}
+                    placeholder="https://api.openai.com/v1 ou http://localhost:11434/v1"
+                  />
+                </div>
+              )}
+
+              <div className="field-group">
+                <label htmlFor="llm-model">Modelo</label>
+                <input
+                  id="llm-model"
+                  type="text"
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  placeholder={provider === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini'}
+                />
+              </div>
+
+              <div className="field-group">
+                <label htmlFor="llm-apikey">API Key (mantida apenas em memória RAM por padrão)</label>
+                <input
+                  id="llm-apikey"
+                  type="password"
+                  autoComplete="off"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder="Cole sua chave de API (opcional para Ollama local)"
+                />
+              </div>
+
+              <div className="field-group" style={{ background: '#f8fafc', padding: '0.65rem', borderRadius: 8 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={persistWithPin}
+                    onChange={(e) => setPersistWithPin(e.target.checked)}
+                  />
+                  Opcional: salvar chave cifrada neste navegador (AES-GCM 256-bit protegida por PIN)
+                </label>
+                <div className="help-text">
+                  Não marque esta opção em computadores compartilhados.
+                </div>
+                {persistWithPin && (
+                  <input
+                    type="password"
+                    placeholder="Defina um PIN (mín. 4 caracteres)"
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value)}
+                    style={{ marginTop: '0.45rem' }}
+                  />
+                )}
+              </div>
+            </>
+          )}
+
+          <div className="row-gap" style={{ justifyContent: 'space-between', marginTop: '1rem' }}>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              onClick={() => {
+                setApiKey('');
+                setEnabled(false);
+                onClearKey();
+              }}
+            >
+              <Trash2 size={14} /> Limpar chave da memória
+            </button>
+            <div className="row-gap">
+              <button type="button" className="btn" onClick={onClose}>
+                Cancelar
+              </button>
+              <button type="submit" className="btn btn-primary">
+                Aplicar configuração
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
