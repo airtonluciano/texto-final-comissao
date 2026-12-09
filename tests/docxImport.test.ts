@@ -1,7 +1,10 @@
+import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
+import { parseLegislativeText } from '../src/core/ast/parser';
 import { extractTextFromDocxXml } from '../src/io/docxImport';
+import { exportAstToDocxBlob } from '../src/io/docxExport';
 
-describe('Importação DOCX com preservação de <w:caps/> (Todas em Maiúsculas)', () => {
+describe('Importação e Exportação DOCX', () => {
   it('converte para maiúsculas runs com <w:caps/> mantendo texto normal preservado', () => {
     const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
       <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
@@ -53,5 +56,25 @@ describe('Importação DOCX com preservação de <w:caps/> (Todas em Maiúsculas
 
     const text = extractTextFromDocxXml(documentXml, stylesXml);
     expect(text).toBe('PROJETO DE LEI COMPLEMENTAR Nº 95 (Texto Misto)');
+  });
+
+  it('exporta .docx usando fonte Arial nos runs e no estilo padrão (sem Calibri)', async () => {
+    const sample = `PROJETO DE LEI Nº 1.799, DE 2025
+
+Dispõe sobre normas procedimentais.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const blob = await exportAstToDocxBlob(parseLegislativeText(sample));
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    const documentXml = await zip.file('word/document.xml')!.async('string');
+    const stylesXml = await zip.file('word/styles.xml')!.async('string');
+
+    expect(documentXml).toContain('Arial');
+    expect(stylesXml).toContain('Arial');
+    expect(documentXml).not.toContain('Calibri');
+    expect(stylesXml).not.toContain('Calibri');
   });
 });

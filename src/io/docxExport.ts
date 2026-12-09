@@ -10,6 +10,8 @@ import { LegislativeNode } from '../core/ast/types';
 import { flattenAst } from '../core/ast/parser';
 import { formatNodeLine } from '../core/ast/serializer';
 
+const DOCX_FONT = 'Arial';
+
 /**
  * Exporta a AST consolidada para um arquivo .docx formatado segundo a LC nº 95/1998,
  * preservando 100% verbatim todas as palavras e pontuações.
@@ -26,7 +28,7 @@ export async function exportAstToDocxBlob(ast: LegislativeNode[]): Promise<Blob>
         new Paragraph({
           alignment: AlignmentType.CENTER,
           spacing: { after: 240 },
-          children: [new TextRun({ text: line, bold: true, font: 'Calibri', size: 24 })],
+          children: [new TextRun({ text: line, bold: true, font: DOCX_FONT, size: 24 })],
         })
       );
       continue;
@@ -38,7 +40,7 @@ export async function exportAstToDocxBlob(ast: LegislativeNode[]): Promise<Blob>
           alignment: AlignmentType.JUSTIFIED,
           indent: { left: convertInchesToTwip(2.8) },
           spacing: { after: 240 },
-          children: [new TextRun({ text: line, italics: true, font: 'Calibri', size: 22 })],
+          children: [new TextRun({ text: line, italics: true, font: DOCX_FONT, size: 22 })],
         })
       );
       continue;
@@ -49,7 +51,7 @@ export async function exportAstToDocxBlob(ast: LegislativeNode[]): Promise<Blob>
         new Paragraph({
           alignment: AlignmentType.JUSTIFIED,
           spacing: { before: 120, after: 200 },
-          children: [new TextRun({ text: line, font: 'Calibri', size: 24 })],
+          children: [new TextRun({ text: line, font: DOCX_FONT, size: 24 })],
         })
       );
       continue;
@@ -67,7 +69,7 @@ export async function exportAstToDocxBlob(ast: LegislativeNode[]): Promise<Blob>
           new Paragraph({
             alignment: AlignmentType.CENTER,
             spacing: { before: 200, after: 80 },
-            children: [new TextRun({ text: sl, bold: true, font: 'Calibri', size: 24 })],
+            children: [new TextRun({ text: sl, bold: true, font: DOCX_FONT, size: 24 })],
           })
         );
       }
@@ -81,7 +83,7 @@ export async function exportAstToDocxBlob(ast: LegislativeNode[]): Promise<Blob>
           new Paragraph({
             alignment: AlignmentType.CENTER,
             spacing: { before: 160, after: 80 },
-            children: [new TextRun({ text: sl, bold: true, font: 'Calibri', size: 24 })],
+            children: [new TextRun({ text: sl, bold: true, font: DOCX_FONT, size: 24 })],
           })
         );
       }
@@ -93,7 +95,7 @@ export async function exportAstToDocxBlob(ast: LegislativeNode[]): Promise<Blob>
         new Paragraph({
           alignment: AlignmentType.LEFT,
           spacing: { before: 320, after: 120 },
-          children: [new TextRun({ text: line, font: 'Calibri', size: 24 })],
+          children: [new TextRun({ text: line, font: DOCX_FONT, size: 24 })],
         })
       );
       continue;
@@ -114,12 +116,21 @@ export async function exportAstToDocxBlob(ast: LegislativeNode[]): Promise<Blob>
         alignment: AlignmentType.JUSTIFIED,
         indent: indentInches > 0 ? { left: convertInchesToTwip(indentInches) } : { firstLine: convertInchesToTwip(0.5) },
         spacing: { after: 120 },
-        children: [new TextRun({ text: line, font: 'Calibri', size: 24 })],
+        children: [new TextRun({ text: line, font: DOCX_FONT, size: 24 })],
       })
     );
   }
 
   const doc = new Document({
+    styles: {
+      default: {
+        document: {
+          run: {
+            font: DOCX_FONT,
+          },
+        },
+      },
+    },
     sections: [{ properties: {}, children: paragraphs }],
   });
 
