@@ -1,6 +1,7 @@
 import { ASTOperation, LegislativeNode } from '../ast/types';
 import { flattenAst } from '../ast/parser';
 import { isValidRoman } from '../ast/roman';
+import { stripOmissionMarkersForOwnNorm } from '../ast/legislativeFormatting';
 
 let opCounter = 0;
 function nextOpId(): string {
@@ -86,6 +87,108 @@ function extractProposedBody(amendmentText: string, colonIndex: number): string 
   return after;
 }
 
+const AMENDMENT_HEADER_LINE_REGEX =
+  /^(?:SUB)?EMENDA(?:\s+(?:ADITIVA|MODIFICATIVA|SUPRESSIVA|SUBSTITUTIVA|AGLUTINATIVA|DE\s+REDA[ÇC][ÃA]O|DE\s+PLEN[ÁA]RIO))?(?:\s+N[º°o\.]?\s*[\d\w\/-]*)?(?:\s*[-–—]\s*[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9\/\s-]+)?$/i;
+
+/**
+ * Remove linhas iniciais puramente identificadoras do cabeçalho da emenda
+ * (ex.: "EMENDA Nº    - CCJ", "EMENDA ADITIVA Nº 2"), preservando todo o comando e o corpo.
+ */
+function stripAmendmentHeaderLines(raw: string): string {
+  const lines = raw.split(/\r?\n/);
+  let idx = 0;
+  while (idx < lines.length) {
+    const t = lines[idx].trim();
+    if (!t || AMENDMENT_HEADER_LINE_REGEX.test(t)) {
+      idx += 1;
+      continue;
+    }
+    break;
+  }
+  return lines.slice(idx).join('\n').trim();
+}
+
+/**
+ * Localiza o dois-pontos (":") que encerra a cláusula de comando da emenda,
+ * priorizando ":" seguido de quebra de linha ou aspas de abertura.
+ */
+function findCommandColonIndex(text: string): number {
+  const match = text.match(/:\s*(?:\r?\n|["“'])/);
+  if (match && match.index !== undefined) {
+    return match.index;
+  }
+  return text.indexOf(':');
+}
+
+/**
+ * Resolve o alvo para comandos de acréscimo considerando cláusulas como "após o...", "antes do...",
+ * "o seguinte art. 3º, renumerando-se...".
+ */
+function resolveAdditionPlacement(
+  currentAst: LegislativeNode[],
+  header: string
+): { target: LegislativeNode; position: 'insert_before' | 'insert_after'; shouldRenumber: boolean } | null {
+  const hasRenumber = /\brenumerando-se\b/i.test(header);
+  const headerBeforeRenumber = header.split(/,?\s*\brenumerando-se\b/i)[0] ?? header;
+
+  const beforeClause = headerBeforeRenumber.match(/\bantes\s+(?:d[oa]s?\s+)?(.+)/i);
+  if (beforeClause) {
+    const anchor = resolveTargetNode(currentAst, beforeClause[1]);
+    if (anchor) {
+      return {
+        target: anchor,
+        position: 'insert_before',
+        shouldRenumber: hasRenumber && !anchor.inAmendmentBlock,
+      };
+    }
+  }
+
+  const afterClause = headerBeforeRenumber.match(/\bap[óo]s\s+(?:o|a|os|as)?\s*(.+)/i);
+  if (afterClause) {
+    const anchor = resolveTargetNode(currentAst, afterClause[1]);
+    if (anchor) {
+      return {
+        target: anchor,
+        position: 'insert_after',
+        shouldRenumber: hasRenumber && !anchor.inAmendmentBlock,
+      };
+    }
+  }
+
+  const directTarget = resolveTargetNode(currentAst, headerBeforeRenumber);
+  if (directTarget) {
+    if (hasRenumber || /\bo\s+seguinte\b/i.test(headerBeforeRenumber)) {
+      // Ex.: "Inclua-se ... o seguinte art. 3º, renumerando-se o atual art. 3º como art. 4º"
+      if (hasRenumber) {
+        return {
+          target: directTarget,
+          position: 'insert_before',
+          shouldRenumber: !directTarget.inAmendmentBlock,
+        };
+      }
+    }
+    return {
+      target: directTarget,
+      position: 'insert_after',
+      shouldRenumber: false,
+    };
+  }
+
+  // Fallback quando o número novo (ex.: art. 4º) ainda não existe na AST: busca o imediatamente anterior (art. 3º)
+  const newArtMatch = headerBeforeRenumber.match(/art\.?\s*(\d+)(?:[º°o])?/i);
+  if (newArtMatch) {
+    const num = parseInt(newArtMatch[1], 10);
+    if (num > 1) {
+      const prev = resolveTargetNode(currentAst, `art. ${num - 1}`);
+      if (prev) {
+        return { target: prev, position: 'insert_after', shouldRenumber: false };
+      }
+    }
+  }
+
+  return null;
+}
+
 /**
  * Interpretador 100% determinístico e offline de comandos legislativos canônicos.
  */
@@ -93,7 +196,7 @@ export function interpretAmendmentDeterministic(
   amendmentRawText: string,
   currentAst: LegislativeNode[]
 ): InterpretationResult {
-  const trimmed = amendmentRawText.trim();
+  const trimmed = stripAmendmentHeaderLines(amendmentRawText);
 
   // 1. Substituição de expressão: Substitua-se a expressão "X" por "Y" no art. Z
   const subExprMatch = trimmed.match(
@@ -174,30 +277,55 @@ export function interpretAmendmentDeterministic(
     }
   }
 
-  // 4. Acréscimo de dispositivo: Acrescente-se ... após o art. X / ao art. X: <texto>
-  const colonIdx = trimmed.indexOf(':');
+  // 4. Acréscimo ou Nova Redação com corpo após ":"
+  const colonIdx = findCommandColonIndex(trimmed);
   if (colonIdx > 0) {
     const header = trimmed.slice(0, colonIdx);
     const body = extractProposedBody(trimmed, colonIdx);
 
     if (/^(?:acrescente-se|inclua-se|adicione-se)\b/i.test(header) && body) {
-      const target = resolveTargetNode(currentAst, header);
-      if (target) {
+      const placement = resolveAdditionPlacement(currentAst, header);
+      if (placement) {
+        const { target, position, shouldRenumber } = placement;
+        let finalBody = body;
+        let omissionNotice = '';
+        if (!target.inAmendmentBlock) {
+          const stripped = stripOmissionMarkersForOwnNorm(body);
+          finalBody = stripped.cleanedText;
+          if (stripped.removedOmissionLines > 0) {
+            omissionNotice = ' Marcador de manutenção (".....") omitido no texto de norma nova.';
+          }
+        }
+
+        const ops: ASTOperation[] = [
+          {
+            id: nextOpId(),
+            type: position,
+            targetNodeId: target.id,
+            targetDescription: `${position === 'insert_before' ? 'Antes de' : 'Após'} ${target.label || target.type}`,
+            newText: finalBody,
+            proposedBy: 'deterministic',
+            confidence: 0.88,
+            reason: `Acréscimo de dispositivo ${position === 'insert_before' ? 'antes de' : 'após'} ${target.label || target.type}.`,
+          },
+        ];
+
+        if (shouldRenumber) {
+          ops.push({
+            id: nextOpId(),
+            type: 'renumber_siblings',
+            targetNodeId: target.id,
+            targetDescription: `Renumeração sequencial a partir de ${target.label || target.type}`,
+            proposedBy: 'deterministic',
+            confidence: 0.88,
+            reason: 'Renumeração expressamente determinada pela cláusula "renumerando-se" da emenda.',
+          });
+        }
+
         return {
-          operations: [
-            {
-              id: nextOpId(),
-              type: 'insert_after',
-              targetNodeId: target.id,
-              targetDescription: `Após ${target.label || target.type}`,
-              newText: body,
-              proposedBy: 'deterministic',
-              confidence: 0.85,
-              reason: `Acréscimo de dispositivo após ${target.label || target.type}.`,
-            },
-          ],
-          confidence: 0.85,
-          explanation: `Comando aditivo identificado (inserir após ${target.label || target.type}).`,
+          operations: ops,
+          confidence: 0.88,
+          explanation: `Comando aditivo identificado (${position === 'insert_before' ? 'inserir antes de' : 'inserir após'} ${target.label || target.type}${shouldRenumber ? ' com renumeração subsequente' : ''}).${omissionNotice}`,
           requiresManualReview: false,
         };
       }
@@ -212,6 +340,17 @@ export function interpretAmendmentDeterministic(
     ) {
       const target = resolveTargetNode(currentAst, header);
       if (target) {
+        let finalBody = body;
+        let omissionNotice = '';
+        if (!target.inAmendmentBlock) {
+          const stripped = stripOmissionMarkersForOwnNorm(body);
+          finalBody = stripped.cleanedText;
+          if (stripped.removedOmissionLines > 0) {
+            omissionNotice =
+              ' Marcador de manutenção (".....") detectado como preservação dos desdobramentos existentes e omitido.';
+          }
+        }
+
         return {
           operations: [
             {
@@ -219,14 +358,14 @@ export function interpretAmendmentDeterministic(
               type: 'replace_node',
               targetNodeId: target.id,
               targetDescription: target.label || target.type,
-              newText: body,
+              newText: finalBody,
               proposedBy: 'deterministic',
               confidence: 0.9,
               reason: `Nova redação literal para ${target.label || target.type}.`,
             },
           ],
           confidence: 0.9,
-          explanation: `Comando modificativo identificado para ${target.label || target.type}.`,
+          explanation: `Comando modificativo identificado para ${target.label || target.type}.${omissionNotice}`,
           requiresManualReview: false,
         };
       }

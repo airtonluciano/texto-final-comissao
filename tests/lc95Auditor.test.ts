@@ -64,4 +64,52 @@ Art. 10º Revogam-se as disposições em contrário.`;
     expect(ruleIds.has('LC95-ART11-IIF-PERCENTUAL')).toBe(true);
     expect(report.summary.errors).toBeGreaterThanOrEqual(5);
   });
+
+  it('detecta linha pontilhada de omissão (.....) como ERRO quando inserida em texto de norma nova', async () => {
+    const normWithDots = `PROJETO DE LEI Nº 2.511, DE 2019
+
+Dispõe sobre o Parque Nacional.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º Texto do caput alterado.
+..................................................................................................
+Parágrafo único. Regra preservada.
+
+Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const ast = parseLegislativeText(normWithDots);
+    const report = await generateQualityReport({
+      initialText: normWithDots,
+      finalAst: ast,
+      turns: [],
+    });
+
+    expect(report.findings.some((f) => f.ruleId === 'LC95-OMISSAO-EM-NORMA-NOVA')).toBe(true);
+  });
+
+  it('preserva linha pontilhada longa (.....) dentro de bloco alterador do Art. 12 sem disparar LC95-OMISSAO-EM-NORMA-NOVA', async () => {
+    const art12WithDots = `PROJETO DE LEI Nº 108, DE 2026
+
+Altera a Lei nº 12.527, de 18 de novembro de 2011.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º A Lei nº 12.527, de 18 de novembro de 2011, passa a vigorar com as seguintes alterações:
+"Art. 11. O órgão ou entidade pública deverá autorizar ou conceder o acesso imediato à informação disponível.
+..................................................................................................
+§ 2º (revogado) (NR)"
+
+Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const ast = parseLegislativeText(art12WithDots);
+    const report = await generateQualityReport({
+      initialText: art12WithDots,
+      finalAst: ast,
+      turns: [],
+    });
+
+    expect(report.findings.some((f) => f.ruleId === 'LC95-OMISSAO-EM-NORMA-NOVA')).toBe(false);
+    expect(report.certificate.passed).toBe(true);
+  });
 });

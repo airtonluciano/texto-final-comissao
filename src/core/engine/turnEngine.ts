@@ -6,8 +6,17 @@ import {
   NodeDiff,
   TurnSnapshot,
 } from '../ast/types';
-import { cloneAst, findNodeByIdOrKey, parseLegislativeText } from '../ast/parser';
+import {
+  cloneAst,
+  findNodeByIdOrKey,
+  parseLegislativeText,
+  reassignSubtreeKeys,
+} from '../ast/parser';
 import { formatNodeLine, serializeAst } from '../ast/serializer';
+import {
+  splitInlineDevices,
+  stripOmissionMarkersForOwnNorm,
+} from '../ast/legislativeFormatting';
 import { findVerbatimSpan, verifyOperationsVerbatim } from '../verbatim/verbatimLock';
 import { sha256Hex } from '../verbatim/provenance';
 import { computeWordDiff } from './diff';
@@ -18,6 +27,28 @@ export interface TurnExecutionResult {
   error?: string;
   snapshot?: TurnSnapshot;
   renumberedLabels?: string[];
+}
+
+function resolveVerbatimText(amendmentRawText: string, candidate: string): string {
+  if (!candidate) return '';
+  const span = findVerbatimSpan(amendmentRawText, candidate);
+  return span ? span.matchedText : candidate;
+}
+
+function markInAmendmentBlock(node: LegislativeNode): void {
+  node.inAmendmentBlock = true;
+  for (const child of node.children) {
+    markInAmendmentBlock(child);
+  }
+}
+
+function mergeTrailingOmissionChildren(
+  existingChildren: LegislativeNode[],
+  incomingChildren: LegislativeNode[]
+): LegislativeNode[] {
+  const incomingTypes = new Set(incomingChildren.map((c) => c.type));
+  const preservedOthers = existingChildren.filter((c) => !incomingTypes.has(c.type));
+  return [...incomingChildren, ...preservedOthers];
 }
 
 function findParentList(
@@ -94,6 +125,7 @@ export async function executeTurn(params: {
   const diffs: NodeDiff[] = [];
   const affectedReferences: AffectedReference[] = [];
   const renumberedLabels: string[] = [];
+  const autoNotes: string[] = [];
 
   for (const op of operations) {
     if (op.type === 'replace_node') {
@@ -107,19 +139,91 @@ export async function executeTurn(params: {
           error: `Dispositivo-alvo "${op.targetNodeId}" não encontrado (pode ter sido suprimido em turno anterior — considere marcar a emenda como prejudicada).`,
         };
       }
-      const beforeFormatted = formatNodeLine(target);
-      const newText = (op.newText ?? '').trim();
-      const span = findVerbatimSpan(amendment.rawText, newText);
+      const beforeFormatted = serializeAst([target]);
+      const candidateText = (op.newText ?? '').trim();
+      const verbatimRaw = resolveVerbatimText(amendment.rawText, candidateText);
+      const span = findVerbatimSpan(amendment.rawText, candidateText);
 
-      // Se o novo texto já incluir o próprio label no início, evita duplicar o label
-      if (target.label && target.type !== 'epigrafe' && target.type !== 'ementa' && target.type !== 'preambulo') {
-        const escapedLabel = target.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const startsWithOwnLabel = new RegExp(`^${escapedLabel}\\s+`, 'i');
-        target.text = startsWithOwnLabel.test(newText)
-          ? newText.replace(startsWithOwnLabel, '')
-          : newText;
+      let workingRaw = verbatimRaw;
+      let hasTrailingOmission = false;
+      if (!target.inAmendmentBlock) {
+        const stripped = stripOmissionMarkersForOwnNorm(verbatimRaw);
+        workingRaw = stripped.cleanedText;
+        hasTrailingOmission = stripped.hasTrailingOmission;
+        if (stripped.removedOmissionLines > 0) {
+          autoNotes.push(
+            `Marcador de manutenção (".....") em ${target.label || target.type} interpretado como preservação dos desdobramentos inalterados e omitido do texto final de norma nova.`
+          );
+        }
+      }
+
+      const formatted = splitInlineDevices(workingRaw);
+      const parsed = parseLegislativeText(formatted, amendment.id, turnNumber);
+
+      if (parsed.length === 1 && parsed[0].type === target.type) {
+        target.text = parsed[0].text;
+        if (parsed[0].children.length > 0) {
+          if (target.inAmendmentBlock) {
+            markInAmendmentBlock(parsed[0]);
+            target.children = parsed[0].children;
+          } else {
+            target.children = hasTrailingOmission
+              ? mergeTrailingOmissionChildren(target.children, parsed[0].children)
+              : parsed[0].children;
+          }
+          reassignSubtreeKeys(target, target.normalizedKey, true);
+        }
+        // Quando parsed[0].children.length === 0, target.children permanece intacto (preserva parágrafos/incisos existentes)
       } else {
-        target.text = newText;
+        // Caso o texto venha sem o rótulo do dispositivo (ex.: ementa, ou conteúdo direto do caput)
+        let appliedWithChildren = false;
+        if (
+          target.label &&
+          target.type !== 'epigrafe' &&
+          target.type !== 'ementa' &&
+          target.type !== 'preambulo' &&
+          formatted.includes('\n')
+        ) {
+          const parsedWithLabel = parseLegislativeText(
+            `${target.label} ${formatted}`,
+            amendment.id,
+            turnNumber
+          );
+          if (
+            parsedWithLabel.length === 1 &&
+            parsedWithLabel[0].type === target.type &&
+            parsedWithLabel[0].children.length > 0
+          ) {
+            target.text = parsedWithLabel[0].text;
+            if (target.inAmendmentBlock) {
+              markInAmendmentBlock(parsedWithLabel[0]);
+              target.children = parsedWithLabel[0].children;
+            } else {
+              target.children = hasTrailingOmission
+                ? mergeTrailingOmissionChildren(target.children, parsedWithLabel[0].children)
+                : parsedWithLabel[0].children;
+            }
+            reassignSubtreeKeys(target, target.normalizedKey, true);
+            appliedWithChildren = true;
+          }
+        }
+
+        if (!appliedWithChildren) {
+          if (
+            target.label &&
+            target.type !== 'epigrafe' &&
+            target.type !== 'ementa' &&
+            target.type !== 'preambulo'
+          ) {
+            const escapedLabel = target.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const startsWithOwnLabel = new RegExp(`^${escapedLabel}\\s+`, 'i');
+            target.text = startsWithOwnLabel.test(formatted)
+              ? formatted.replace(startsWithOwnLabel, '')
+              : formatted;
+          } else {
+            target.text = formatted;
+          }
+        }
       }
 
       target.hasNR = /\(NR\)\s*["”']?$/.test(target.text);
@@ -131,7 +235,7 @@ export async function executeTurn(params: {
         endOffset: span?.endOffset ?? 0,
       });
 
-      const afterFormatted = formatNodeLine(target);
+      const afterFormatted = serializeAst([target]);
       diffs.push({
         nodeId: target.id,
         nodeLabel: target.label || target.type,
@@ -192,27 +296,54 @@ export async function executeTurn(params: {
         return { ok: false, error: `Dispositivo de referência "${op.targetNodeId}" não encontrado.` };
       }
       const refNode = loc.list[loc.index];
-      const rawInserted = op.newLabel
-        ? `${op.newLabel.trim()} ${(op.newText ?? '').trim()}`.trim()
-        : (op.newText ?? '').trim();
+      const candidateText = (op.newText ?? '').trim();
+      let verbatimRaw = resolveVerbatimText(amendment.rawText, candidateText);
+
+      if (!refNode.inAmendmentBlock) {
+        const stripped = stripOmissionMarkersForOwnNorm(verbatimRaw);
+        verbatimRaw = stripped.cleanedText;
+        if (stripped.removedOmissionLines > 0) {
+          autoNotes.push(
+            `Marcador de manutenção (".....") omitido na inserção após/antes de ${refNode.label || refNode.type}.`
+          );
+        }
+      }
+
+      let rawInserted = verbatimRaw;
+      if (op.newLabel && op.newLabel.trim()) {
+        const trimmedLabel = op.newLabel.trim();
+        const escapedLabel = trimmedLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (!new RegExp(`^${escapedLabel}\\b`, 'i').test(rawInserted)) {
+          rawInserted = `${trimmedLabel} ${rawInserted}`.trim();
+        }
+      }
+      rawInserted = splitInlineDevices(rawInserted);
 
       const parsedNew = parseLegislativeText(rawInserted, amendment.id, turnNumber);
       if (parsedNew.length === 0) {
         return { ok: false, error: `Texto a inserir na operação ${op.id} está vazio.` };
       }
-      const newNode = parsedNew[0];
-      if (op.newNodeType) newNode.type = op.newNodeType;
-      if (refNode.inAmendmentBlock) {
-        newNode.inAmendmentBlock = true;
+
+      for (const newNode of parsedNew) {
+        if (op.newNodeType && parsedNew.length === 1) {
+          newNode.type = op.newNodeType;
+        }
+        if (refNode.inAmendmentBlock) {
+          markInAmendmentBlock(newNode);
+        }
+        if (loc.parentKey) {
+          reassignSubtreeKeys(newNode, loc.parentKey, false);
+        }
       }
 
       const insertIdx = op.type === 'insert_after' ? loc.index + 1 : loc.index;
-      loc.list.splice(insertIdx, 0, newNode);
+      loc.list.splice(insertIdx, 0, ...parsedNew);
 
-      const afterFormatted = formatNodeLine(newNode);
+      const afterFormatted = serializeAst(parsedNew);
+      const firstNew = parsedNew[0];
       diffs.push({
-        nodeId: newNode.id,
-        nodeLabel: newNode.label || newNode.type,
+        nodeId: firstNew.id,
+        nodeLabel: firstNew.label || firstNew.type,
         action: 'added',
         beforeText: '',
         afterText: afterFormatted,
@@ -240,7 +371,7 @@ export async function executeTurn(params: {
       const refs = findAffectedReferences(astAfter, target);
       affectedReferences.push(...refs);
 
-      const beforeFormatted = formatNodeLine(target);
+      const beforeFormatted = serializeAst([target]);
       loc.list.splice(loc.index, 1);
 
       diffs.push({
@@ -284,6 +415,7 @@ export async function executeTurn(params: {
 
   const hashBefore = await sha256Hex(serializeAst(astBefore));
   const hashAfter = await sha256Hex(serializeAst(astAfter));
+  const combinedNote = [note, ...autoNotes].filter(Boolean).join(' ') || undefined;
 
   return {
     ok: true,
@@ -303,7 +435,7 @@ export async function executeTurn(params: {
       diffs,
       affectedReferences,
       timestamp: new Date().toISOString(),
-      note,
+      note: combinedNote,
     },
   };
 }

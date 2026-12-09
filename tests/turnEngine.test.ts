@@ -120,4 +120,185 @@ describe('Motor de Turnos, Interpretador Determinístico e Art. 12', () => {
     expect(res.snapshot?.status).toBe('prejudicada');
     expect(res.snapshot?.hashBefore).toBe(res.snapshot?.hashAfter);
   });
+
+  it('Ponto 1: inclui art. 3º com incisos em linhas próprias e renumera atual art. 3º para art. 4º (offline e LLM achatado)', async () => {
+    const pl2511 = `PROJETO DE LEI Nº 2.511, DE 2019
+
+Dispõe sobre o Parque Nacional de Santa Isabel.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º A Reserva Biológica de Santa Isabel, criada pelo Decreto nº 96.999, de 20 de outubro de 1988, localizada nos municípios de Pirambu e Pacatuba, no litoral do Estado de Sergipe, abrangendo terrenos de marinha e acrescidos, passa a ter os seus limites estabelecidos pelo memorial descritivo a seguir... ...até atingir o ponto 1 deste perímetro, perfazendo uma área aproximada de 5.199 ha (cinco mil cento e noventa e nove hectares).
+Parágrafo único. O subsolo não integra os limites descritos no caput deste artigo.
+
+Art. 2º A gestão da unidade observará a legislação ambiental vigente.
+
+Art. 3º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const emendaPonto1 = {
+      id: 'emenda-ccj-p1',
+      label: 'EMENDA Nº - CCJ (Art. 3º)',
+      rawText: `                       EMENDA Nº    - CCJ
+Inclua-se no Projeto de Lei nº 2.511, de 2019, o seguinte art. 3º, renumerando-se o atual art. 3º como art. 4º:
+“Art. 3º O Parque Nacional de Santa Isabel tem como objetivos:
+I – a proteção de áreas de desova de tartarugas-marinhas das espécies Caretta caretta, Eretmochelys imbricata, Chelonia mydas e Lepidochelys olivacea;
+II – a proteção de ambientes que desempenham importantes serviços ecossistêmicos;
+III – o desenvolvimento de atividades de educação e interpretação ambiental, de recreação em contato com a natureza e de turismo ecológico.”`,
+    };
+
+    // 1A. Modo determinístico offline
+    const astOffline = parseLegislativeText(pl2511);
+    const interp = interpretAmendmentDeterministic(emendaPonto1.rawText, astOffline);
+    expect(interp.requiresManualReview).toBe(false);
+    expect(interp.operations.map((o) => o.type)).toEqual(['insert_before', 'renumber_siblings']);
+
+    const execOffline = await executeTurn({
+      turnNumber: 1,
+      amendment: emendaPonto1,
+      currentAst: astOffline,
+      operations: interp.operations,
+      interpreterMode: 'deterministic',
+    });
+    expect(execOffline.ok).toBe(true);
+
+    const finalOffline = serializeAst(execOffline.snapshot!.astAfter);
+    const lines = finalOffline.split('\n');
+    expect(lines).toContain('Art. 3º O Parque Nacional de Santa Isabel tem como objetivos:');
+    expect(lines.some((l) => l.startsWith('I – a proteção de áreas de desova'))).toBe(true);
+    expect(lines.some((l) => l.startsWith('II – a proteção de ambientes'))).toBe(true);
+    expect(lines.some((l) => l.startsWith('III – o desenvolvimento de atividades'))).toBe(true);
+    expect(lines).toContain('Art. 4º Esta Lei entra em vigor na data de sua publicação.');
+
+    const art3Node = flattenAst(execOffline.snapshot!.astAfter).find(
+      (n) => n.type === 'artigo' && n.ordinalNumber === 3
+    );
+    expect(art3Node?.children.filter((c) => c.type === 'inciso')).toHaveLength(3);
+
+    const report = await generateQualityReport({
+      initialText: pl2511,
+      finalAst: execOffline.snapshot!.astAfter,
+      turns: [execOffline.snapshot!],
+      allowedRenumberedLabels: execOffline.renumberedLabels,
+    });
+    expect(report.certificate.passed).toBe(true);
+    expect(report.certificate.externalWordsCount).toBe(0);
+
+    // 1B. Simulação de LLM devolvendo newText achatado em 1 única linha
+    resetParserIdCounter();
+    const astLlm = parseLegislativeText(pl2511);
+    const art3Target = flattenAst(astLlm).find((n) => n.normalizedKey === 'art.3')!;
+    const flatOneLine =
+      'Art. 3º O Parque Nacional de Santa Isabel tem como objetivos: I – a proteção de áreas de desova de tartarugas-marinhas das espécies Caretta caretta, Eretmochelys imbricata, Chelonia mydas e Lepidochelys olivacea; II – a proteção de ambientes que desempenham importantes serviços ecossistêmicos; III – o desenvolvimento de atividades de educação e interpretação ambiental, de recreação em contato com a natureza e de turismo ecológico.';
+
+    const execLlm = await executeTurn({
+      turnNumber: 1,
+      amendment: emendaPonto1,
+      currentAst: astLlm,
+      operations: [
+        {
+          id: 'op_llm_flat_1',
+          type: 'insert_before',
+          targetNodeId: art3Target.id,
+          newText: flatOneLine,
+          proposedBy: 'llm_byok',
+        },
+        {
+          id: 'op_llm_flat_2',
+          type: 'renumber_siblings',
+          targetNodeId: art3Target.id,
+          proposedBy: 'llm_byok',
+        },
+      ],
+      interpreterMode: 'llm_byok',
+    });
+    expect(execLlm.ok).toBe(true);
+    const finalLlmLines = serializeAst(execLlm.snapshot!.astAfter).split('\n');
+    expect(finalLlmLines).toContain('Art. 3º O Parque Nacional de Santa Isabel tem como objetivos:');
+    expect(finalLlmLines.some((l) => l.startsWith('I – a proteção de áreas de desova'))).toBe(true);
+    expect(finalLlmLines.some((l) => l.startsWith('II – a proteção de ambientes'))).toBe(true);
+    expect(finalLlmLines.some((l) => l.startsWith('III – o desenvolvimento de atividades'))).toBe(true);
+    expect(finalLlmLines).toContain('Art. 4º Esta Lei entra em vigor na data de sua publicação.');
+  });
+
+  it('Ponto 2: remove linha pontilhada de manutenção (.....) em norma nova, mantém reticências inline e preserva Parágrafo único', async () => {
+    const plCaputParUnico = `PROJETO DE LEI Nº 2.511, DE 2019
+
+Altera a categoria da Reserva Biológica de Santa Isabel.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º A Reserva Biológica de Santa Isabel, criada pelo Decreto nº 96.999, de 20 de outubro de 1988, localizada nos municípios de Pirambu e Pacatuba, no litoral do Estado de Sergipe, abrangendo terrenos de marinha e acrescidos, passa a ter os seus limites estabelecidos pelo memorial descritivo a seguir... ...até atingir o ponto 1 deste perímetro, perfazendo uma área aproximada de 5.199 ha (cinco mil cento e noventa e nove hectares).
+Parágrafo único. O subsolo não integra os limites descritos no caput deste artigo.
+
+Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const emendaPonto2 = {
+      id: 'emenda-ccj-p2',
+      label: 'EMENDA Nº - CCJ (Art. 1º caput)',
+      rawText: `EMENDA Nº    - CCJ
+Dê-se ao caput do art. 1º do Projeto de Lei nº 2.511, de 2019, a seguinte redação:
+“Art. 1º A Reserva Biológica de Santa Isabel, criada pelo Decreto nº 96.999, de 20 de outubro de 1988, fica recategorizada como Parque Nacional, denominado Parque Nacional de Santa Isabel, e passa a ter seus limites estabelecidos pelo memorial descritivo a seguir... ...até o ponto 1, inicial deste memorial descritivo, perfazendo uma área aproximada de 5.302 hectares (cinco mil trezentos e dois hectares), calculada no Sistema de Projeção Cartográfico Albers Equal Area Conic.
+..................................................................................................”`,
+    };
+
+    // 2A. Modo determinístico offline
+    const astOffline = parseLegislativeText(plCaputParUnico);
+    const interp = interpretAmendmentDeterministic(emendaPonto2.rawText, astOffline);
+    expect(interp.requiresManualReview).toBe(false);
+    expect(interp.operations).toHaveLength(1);
+
+    const execOffline = await executeTurn({
+      turnNumber: 1,
+      amendment: emendaPonto2,
+      currentAst: astOffline,
+      operations: interp.operations,
+      interpreterMode: 'deterministic',
+    });
+    expect(execOffline.ok).toBe(true);
+
+    const finalOffline = serializeAst(execOffline.snapshot!.astAfter);
+    expect(finalOffline).not.toContain('.....');
+    expect(finalOffline).toContain('memorial descritivo a seguir... ...até o ponto 1');
+    expect(finalOffline).toContain('Albers Equal Area Conic.');
+    expect(finalOffline).toContain(
+      'Parágrafo único. O subsolo não integra os limites descritos no caput deste artigo.'
+    );
+
+    const report = await generateQualityReport({
+      initialText: plCaputParUnico,
+      finalAst: execOffline.snapshot!.astAfter,
+      turns: [execOffline.snapshot!],
+    });
+    expect(report.certificate.passed).toBe(true);
+    expect(report.certificate.externalWordsCount).toBe(0);
+    expect(report.findings.some((f) => f.ruleId === 'LC95-OMISSAO-EM-NORMA-NOVA')).toBe(false);
+
+    // 2B. Simulação de LLM incluindo a linha pontilhada em newText
+    resetParserIdCounter();
+    const astLlm = parseLegislativeText(plCaputParUnico);
+    const art1Target = flattenAst(astLlm).find((n) => n.normalizedKey === 'art.1')!;
+    const execLlm = await executeTurn({
+      turnNumber: 1,
+      amendment: emendaPonto2,
+      currentAst: astLlm,
+      operations: [
+        {
+          id: 'op_llm_dots',
+          type: 'replace_node',
+          targetNodeId: art1Target.id,
+          newText: `Art. 1º A Reserva Biológica de Santa Isabel, criada pelo Decreto nº 96.999, de 20 de outubro de 1988, fica recategorizada como Parque Nacional, denominado Parque Nacional de Santa Isabel, e passa a ter seus limites estabelecidos pelo memorial descritivo a seguir... ...até o ponto 1, inicial deste memorial descritivo, perfazendo uma área aproximada de 5.302 hectares (cinco mil trezentos e dois hectares), calculada no Sistema de Projeção Cartográfico Albers Equal Area Conic.
+..................................................................................................`,
+          proposedBy: 'llm_byok',
+        },
+      ],
+      interpreterMode: 'llm_byok',
+    });
+    expect(execLlm.ok).toBe(true);
+    const finalLlm = serializeAst(execLlm.snapshot!.astAfter);
+    expect(finalLlm).not.toContain('.....');
+    expect(finalLlm).toContain('memorial descritivo a seguir... ...até o ponto 1');
+    expect(finalLlm).toContain(
+      'Parágrafo único. O subsolo não integra os limites descritos no caput deste artigo.'
+    );
+  });
 });

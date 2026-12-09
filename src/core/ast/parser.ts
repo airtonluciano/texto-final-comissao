@@ -1,5 +1,6 @@
 import { LegislativeNode, NodeType } from './types';
 import { isValidRoman, letterToIndex, romanToInt } from './roman';
+import { isOmissionLine, splitInlineDevices } from './legislativeFormatting';
 
 const EPIGRAFE_REGEX =
   /^(PROJETO DE LEI(?:\s+COMPLEMENTAR)?|PROPOSTA DE EMENDA [ÀA] CONSTITUI[ÇC][ÃA]O|MEDIDA PROVIS[ÓO]RIA|DECRETO(?:\s+LEGISLATIVO)?|RESOLU[ÇC][ÃA]O|LEI(?:\s+COMPLEMENTAR|\s+ORDIN[ÁA]RIA|\s+DELEGADA)?|EMENDA CONSTITUCIONAL)\s*(?:N[º°o\.]?\s*[\d\.\/-]+.*)?$/i;
@@ -266,7 +267,8 @@ export function parseLegislativeText(
   sourceId = 'initial',
   turnNumber = 0
 ): LegislativeNode[] {
-  const lines = rawText.split(/\r?\n/);
+  const normalizedRaw = splitInlineDevices(rawText);
+  const lines = normalizedRaw.split(/\r?\n/);
   const rootNodes: LegislativeNode[] = [];
 
   let hasSeenArticle = false;
@@ -304,7 +306,7 @@ export function parseLegislativeText(
     const endsWithQuote = /["”']$/.test(workingLine);
     const looksLikeDeviceAfterQuote =
       startsWithQuote &&
-      /^(?:Art\.?|§|Par[áa]grafo\s+[úu]nico|[IVXLCDM]+\s*[-–—\.\)]|[a-z]\)|\d+\.\s|\.{3}|…)/i.test(
+      /^(?:Art\.?|§|Par[áa]grafo\s+[úu]nico|[IVXLCDM]+\s*[-–—\.\)]|[a-z]\)|\d+\.\s|\.{3,}|…)/i.test(
         workingLine.slice(1).trim()
       );
 
@@ -323,8 +325,8 @@ export function parseLegislativeText(
       workingLine = workingLine.slice(0, -1).trim();
     }
 
-    // Se for reticências de continuidade dentro de bloco Art. 12 ("...")
-    if (inAmendmentBlock && /^(\.{3}|…)$/.test(workingLine)) {
+    // Se for reticências/linha pontilhada de continuidade dentro de bloco Art. 12 ("..." ou "......")
+    if (inAmendmentBlock && isOmissionLine(workingLine)) {
       const node: LegislativeNode = {
         id: nextId('bloco'),
         type: 'bloco_alteracao',
@@ -591,4 +593,56 @@ export function findNodeByIdOrKey(
     if (found) return found;
   }
   return null;
+}
+
+function extractOwnSegment(node: LegislativeNode): string {
+  if (node.type === 'artigo' && node.ordinalNumber !== undefined) {
+    return `art.${node.ordinalNumber}${node.alphaSuffix ? `-${node.alphaSuffix}` : ''}`;
+  }
+  if (node.type === 'paragrafo') {
+    if (node.isUniqueParagraph) return 'par.unico';
+    if (node.ordinalNumber !== undefined) {
+      return `par.${node.ordinalNumber}${node.alphaSuffix ? `-${node.alphaSuffix}` : ''}`;
+    }
+  }
+  if (node.type === 'inciso') {
+    const seg = node.normalizedKey.match(/(inc\.[^.]+)$/)?.[1];
+    if (seg) return seg;
+  }
+  if (node.type === 'alinea') {
+    const seg = node.normalizedKey.match(/(ali\.[^.]+)$/)?.[1];
+    if (seg) return seg;
+  }
+  if (node.type === 'item') {
+    const seg = node.normalizedKey.match(/(item\..+)$/)?.[1];
+    if (seg) return seg;
+  }
+  if (node.type === 'bloco_alteracao') {
+    const seg = node.normalizedKey.match(/(ellipsis\.\d+)$/)?.[1];
+    if (seg) return seg;
+  }
+  return node.normalizedKey;
+}
+
+/**
+ * Recalcula recursivamente as chaves normalizadas (normalizedKey) de um nó e sua subárvore.
+ */
+export function reassignSubtreeKeys(
+  node: LegislativeNode,
+  parentKeyPrefix = '',
+  keepOwnKey = false
+): void {
+  const nodeKey = keepOwnKey
+    ? node.normalizedKey
+    : parentKeyPrefix
+      ? `${parentKeyPrefix}.${extractOwnSegment(node)}`
+      : extractOwnSegment(node);
+
+  node.normalizedKey = nodeKey;
+
+  for (const child of node.children) {
+    const childPrefix =
+      child.inAmendmentBlock && !node.inAmendmentBlock ? `${nodeKey}.alt` : nodeKey;
+    reassignSubtreeKeys(child, childPrefix, false);
+  }
 }

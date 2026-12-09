@@ -1,5 +1,5 @@
 import { AffectedReference, LegislativeNode, NodeDiff } from '../ast/types';
-import { flattenAst } from '../ast/parser';
+import { flattenAst, reassignSubtreeKeys } from '../ast/parser';
 import {
   formatArticleLabel,
   formatParagraphLabel,
@@ -122,6 +122,7 @@ export function renumberOwnPropositionSiblings(
     if (newLabel !== oldLabel) {
       node.label = newLabel;
       node.normalizedKey = parentKeyPrefix ? `${parentKeyPrefix}.${newKeySegment}` : newKeySegment;
+      reassignSubtreeKeys(node, node.normalizedKey, true);
       renumberedLabels.push(newLabel);
       diffs.push({
         nodeId: node.id,

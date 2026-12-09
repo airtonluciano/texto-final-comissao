@@ -12,16 +12,21 @@ const LOCKED_SYSTEM_PROMPT = `Você é um extrator determinístico de comandos d
 REGRA ABSOLUTA E INVIOLÁVEL:
 - Você NUNCA pode reescrever, corrigir ortografia, ajustar pontuação, resumir ou acrescentar nenhuma palavra fora do texto literal da emenda recebida.
 - Todo texto colocado em "newText", "newLabel" ou "replacementSubstring" DEVE ser cópia CARACTERE POR CARACTERE (verbatim) de um trecho existente no texto da emenda fornecida.
+- PRESERVE SEMPRE as quebras de linha ("\\n") entre artigo, parágrafos, incisos, alíneas e itens em "newText" — NUNCA junte múltiplos dispositivos na mesma linha.
+- Marcadores de manutenção/omissão em linha própria (ex.: ".....", "...................................", "…"):
+  * Se o dispositivo-alvo NÃO tiver a marcação [ART12_ALTERACAO] (proposição de norma nova), NUNCA inclua essas linhas pontilhadas em "newText", pois elas apenas sinalizam a manutenção dos desdobramentos existentes (como parágrafos ou incisos não alterados pela emenda). Não remova reticências no meio de frases.
+  * Se o dispositivo-alvo TIVER a marcação [ART12_ALTERACAO] (alteração de lei vigente sob o art. 12), preserve os marcadores conforme constam na emenda.
 - Todo texto colocado em "targetSubstring" DEVE ser cópia literal de um trecho existente no dispositivo-alvo da proposição.
+- Se a emenda mandar expressamente incluir um dispositivo em posição ocupada e "renumerando-se" os subsequentes (apenas quando o alvo NÃO tiver [ART12_ALTERACAO]), emita "insert_before" no alvo seguido de uma operação "renumber_siblings" no mesmo alvo.
 - Se a emenda tentar alterar um dispositivo que já não existe na AST atual, retorne uma única operação com type "mark_prejudicada".
 - Responda EXCLUSIVAMENTE com um objeto JSON válido no formato:
 {
   "explanation": "Resumo curto em português do comando identificado",
   "operations": [
     {
-      "type": "replace_node" | "replace_substring" | "insert_after" | "insert_before" | "delete_node" | "mark_prejudicada",
+      "type": "replace_node" | "replace_substring" | "insert_after" | "insert_before" | "delete_node" | "renumber_siblings" | "mark_prejudicada",
       "targetNodeId": "ID exato do nó da AST fornecida",
-      "newText": "Cópia LITERAL exata da emenda (apenas se replace_node/insert_*)",
+      "newText": "Cópia LITERAL exata da emenda com quebras de linha preservadas (apenas se replace_node/insert_*)",
       "newLabel": "Rótulo literal se aplicável (opcional)",
       "targetSubstring": "Trecho LITERAL exato do nó atual (apenas se replace_substring)",
       "replacementSubstring": "Trecho LITERAL exato da emenda ou string vazia para supressão (apenas se replace_substring)",

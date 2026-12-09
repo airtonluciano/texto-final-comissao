@@ -1,6 +1,7 @@
 import { AuditFinding, LegislativeNode, NodeType } from '../ast/types';
 import { flattenAst } from '../ast/parser';
 import { isValidRoman } from '../ast/roman';
+import { isOmissionLine } from '../ast/legislativeFormatting';
 
 const VALID_PARENT_MAP: Partial<Record<NodeType, NodeType[]>> = {
   paragrafo: ['artigo'],
@@ -380,7 +381,23 @@ export function runStructuralAudit(ast: LegislativeNode[]): AuditFinding[] {
       }
     }
 
-    // 3h. Linhas não classificadas (texto_livre)
+    // 3h. Marcadores de omissão (".....") indevidos em texto próprio de norma nova (Art. 12, III)
+    if (!node.inAmendmentBlock && (isOmissionLine(node.text) || /\.{5,}/.test(node.text))) {
+      findings.push({
+        ruleId: 'LC95-OMISSAO-EM-NORMA-NOVA',
+        layer: 'structural_lc95',
+        severity: 'error',
+        lc95Reference: 'LC 95/1998, art. 12, III',
+        nodeId: node.id,
+        nodeLabel: node.label || node.type,
+        message:
+          'Marcador gráfico de omissão/manutenção (".....") detectado no texto de norma nova; linhas pontilhadas só são admitidas em blocos alteradores de leis vigentes (art. 12).',
+        recommendation:
+          'Remova a linha pontilhada, mantendo integralmente os desdobramentos preservados do dispositivo.',
+      });
+    }
+
+    // 3i. Linhas não classificadas (texto_livre)
     if (node.type === 'texto_livre') {
       findings.push({
         ruleId: 'LC95-TEXTO-NAO-ARTICULADO',
