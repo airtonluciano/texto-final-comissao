@@ -320,8 +320,9 @@ export async function executeTurn(params: {
       let rawInserted = verbatimRaw;
       if (op.newLabel && op.newLabel.trim()) {
         const trimmedLabel = op.newLabel.trim();
-        const escapedLabel = trimmedLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        if (!new RegExp(`^${escapedLabel}\\b`, 'i').test(rawInserted)) {
+        const baseLabel = trimmedLabel.replace(/\.$/, '');
+        const escapedLabel = baseLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (!new RegExp(`^["“']?\\s*${escapedLabel}\\.?(?:\\s|$)`, 'i').test(rawInserted)) {
           rawInserted = `${trimmedLabel} ${rawInserted}`.trim();
         }
       }

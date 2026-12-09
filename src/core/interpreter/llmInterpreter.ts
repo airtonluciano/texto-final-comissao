@@ -27,7 +27,7 @@ REGRA ABSOLUTA E INVIOLÁVEL:
       "type": "replace_node" | "replace_substring" | "insert_after" | "insert_before" | "delete_node" | "renumber_siblings" | "mark_prejudicada",
       "targetNodeId": "ID exato do nó da AST fornecida",
       "newText": "Cópia LITERAL exata da emenda com quebras de linha preservadas (apenas se replace_node/insert_*)",
-      "newLabel": "Rótulo literal se aplicável (opcional)",
+      "newLabel": "Opcional: preencha APENAS se newText não começar com o rótulo do dispositivo (se newText já começar com '§ 4º' ou 'Art. 3º', omita newLabel)",
       "targetSubstring": "Trecho LITERAL exato do nó atual (apenas se replace_substring)",
       "replacementSubstring": "Trecho LITERAL exato da emenda ou string vazia para supressão (apenas se replace_substring)",
       "reason": "Justificativa curta"

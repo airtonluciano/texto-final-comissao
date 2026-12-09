@@ -283,7 +283,7 @@ export function interpretAmendmentDeterministic(
     const header = trimmed.slice(0, colonIdx);
     const body = extractProposedBody(trimmed, colonIdx);
 
-    if (/^(?:acrescente-se|inclua-se|adicione-se)\b/i.test(header) && body) {
+    if (/^(?:acrescente-se|inclua-se|insira-se|adicione-se)\b/i.test(header) && body) {
       const placement = resolveAdditionPlacement(currentAst, header);
       if (placement) {
         const { target, position, shouldRenumber } = placement;

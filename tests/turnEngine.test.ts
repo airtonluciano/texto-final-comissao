@@ -421,4 +421,83 @@ Inclua-se no Projeto de Lei nº 90, de 2026, o seguinte art. 3º, renumerando-se
     expect(reportB.certificate.externalWordsCount).toBe(0);
     expect(reportB.certificate.referenceAdjustments).toHaveLength(1);
   });
+
+  it('não duplica rótulo (§ 4º ou Art. 3º) quando insert_after/insert_before recebe newLabel e newText iniciando pelo mesmo rótulo', async () => {
+    const billWithAlt = `PROJETO DE LEI Nº 3.272, DE 2024
+
+Altera a Lei nº 10.826, de 22 de dezembro de 2003.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º A Lei nº 10.826, de 22 de dezembro de 2003, passa a vigorar com as seguintes alterações:
+"Art. 10. O porte de arma de fogo de uso permitido será autorizado pela Polícia Federal.
+§ 3º Aplicam-se as restrições previstas em regulamento. (NR)"
+
+Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const emenda = {
+      id: 'em-par4',
+      label: 'Emenda 1',
+      rawText: `Insira-se o seguinte § 4º no art. 10 da Lei nº 10.826, de 22 de dezembro de 2003, na forma do art. 1º do Projeto de Lei nº 3.272, de 2024:
+“Art. 10. ...................................................................
+§ 4º Revogada a medida protetiva de urgência, cessará a autorização excepcional de porte de arma de fogo prevista neste artigo, permanecendo assegurado o exercício da posse da arma de fogo nos termos desta Lei.” (NR)`,
+    };
+
+    const ast = parseLegislativeText(billWithAlt);
+    const par3 = flattenAst(ast).find((n) => n.normalizedKey === 'art.1.alt.art.10.par.3')!;
+    expect(par3).toBeDefined();
+
+    const res = await executeTurn({
+      turnNumber: 1,
+      amendment: emenda,
+      currentAst: ast,
+      operations: [
+        {
+          id: 'op_llm_par4',
+          type: 'insert_after',
+          targetNodeId: par3.id,
+          newLabel: '§ 4º',
+          newText:
+            '§ 4º Revogada a medida protetiva de urgência, cessará a autorização excepcional de porte de arma de fogo prevista neste artigo, permanecendo assegurado o exercício da posse da arma de fogo nos termos desta Lei.',
+          proposedBy: 'llm_byok',
+        },
+      ],
+      interpreterMode: 'llm_byok',
+    });
+
+    expect(res.ok).toBe(true);
+    const finalText = serializeAst(res.snapshot!.astAfter);
+    expect(finalText).toContain('§ 4º Revogada a medida protetiva de urgência');
+    expect(finalText).not.toContain('§ 4º § 4º');
+
+    // Também testa com newLabel "Art. 3º" e newText iniciando por "Art. 3º"
+    resetParserIdCounter();
+    const ast2 = parseLegislativeText(billWithAlt);
+    const art2 = flattenAst(ast2).find((n) => n.normalizedKey === 'art.2')!;
+    const emendaArt3 = {
+      id: 'em-art3',
+      label: 'Emenda Art 3',
+      rawText: 'Insira-se o seguinte art. 3º:\nArt. 3º Disposição adicional.',
+    };
+    const res2 = await executeTurn({
+      turnNumber: 1,
+      amendment: emendaArt3,
+      currentAst: ast2,
+      operations: [
+        {
+          id: 'op_llm_art3',
+          type: 'insert_before',
+          targetNodeId: art2.id,
+          newLabel: 'Art. 3º',
+          newText: 'Art. 3º Disposição adicional.',
+          proposedBy: 'llm_byok',
+        },
+      ],
+      interpreterMode: 'llm_byok',
+    });
+    expect(res2.ok).toBe(true);
+    const final2 = serializeAst(res2.snapshot!.astAfter);
+    expect(final2).toContain('Art. 3º Disposição adicional.');
+    expect(final2).not.toContain('Art. 3º Art. 3º');
+  });
 });
