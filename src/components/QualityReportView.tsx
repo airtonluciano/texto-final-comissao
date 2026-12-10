@@ -24,7 +24,8 @@ import {
   QualityReport,
 } from '../core/ast/types';
 import { findNodeByIdOrKey, flattenAst } from '../core/ast/parser';
-import { formatNodeLine, serializeAst } from '../core/ast/serializer';
+import { formatLegislativeRuns } from '../core/ast/inlineFormatting';
+import { serializeAst } from '../core/ast/serializer';
 import {
   applyManualNodeEdit,
   applyMechanicalFix,
@@ -58,6 +59,35 @@ function getPrintNodeClass(node: LegislativeNode): string {
     return 'print-node print-node-heading';
   }
   return `print-node print-node-${node.type}`;
+}
+
+function renderFormattedSegments(node: LegislativeNode): React.ReactNode {
+  const segments = formatLegislativeRuns(node);
+  const blockBoldByCss =
+    node.type === 'epigrafe' ||
+    node.type === 'parte' ||
+    node.type === 'livro' ||
+    node.type === 'titulo' ||
+    node.type === 'capitulo' ||
+    node.type === 'secao' ||
+    node.type === 'subsecao';
+
+  return segments.map((seg, idx) => {
+    if (seg.italics && seg.bold && !blockBoldByCss) {
+      return (
+        <strong key={idx}>
+          <em>{seg.text}</em>
+        </strong>
+      );
+    }
+    if (seg.italics) {
+      return <em key={idx}>{seg.text}</em>;
+    }
+    if (seg.bold && !blockBoldByCss) {
+      return <strong key={idx}>{seg.text}</strong>;
+    }
+    return <React.Fragment key={idx}>{seg.text}</React.Fragment>;
+  });
 }
 
 export const QualityReportView: React.FC<Props> = ({
@@ -217,11 +247,35 @@ export const QualityReportView: React.FC<Props> = ({
     <div className="grid-2">
       {/* Versão dedicada para impressão / PDF limpa apenas do Texto Final */}
       <div className="print-final-text-doc" aria-hidden="true">
-        {flatFinalNodes.map((node) => (
-          <p key={`print-${node.id}`} className={getPrintNodeClass(node)}>
-            {formatNodeLine(node)}
-          </p>
-        ))}
+        <table className="print-page-frame">
+          <thead>
+            <tr>
+              <td>
+                <div className="print-page-margin-top" />
+              </td>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>
+                <div className="print-page-body">
+                  {flatFinalNodes.map((node) => (
+                    <p key={`print-${node.id}`} className={getPrintNodeClass(node)}>
+                      {renderFormattedSegments(node)}
+                    </p>
+                  ))}
+                </div>
+              </td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <td>
+                <div className="print-page-margin-bottom" />
+              </td>
+            </tr>
+          </tfoot>
+        </table>
       </div>
 
       {/* Coluna Esquerda: Texto Final Consolidado */}

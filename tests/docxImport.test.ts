@@ -1,12 +1,15 @@
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
+import { formatLegislativeRuns } from '../src/core/ast/inlineFormatting';
 import { flattenAst, parseLegislativeText } from '../src/core/ast/parser';
+import { formatNodeLine } from '../src/core/ast/serializer';
 import {
   extractTextFromDocxXml,
   readTextOrDocxFile,
   stripNonSubstantiveBillTail,
 } from '../src/io/docxImport';
 import { exportAstToDocxBlob } from '../src/io/docxExport';
+import { findChild, findChildren, getTextContent, parseXml } from '../src/io/xmlDom';
 
 describe('Importação e Exportação DOCX', () => {
   it('converte para maiúsculas runs com <w:caps/> mantendo texto normal preservado', () => {
@@ -519,5 +522,147 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
       'O CONGRESSO NACIONAL decreta:',
       'Art. 1º Fica instituído o programa.',
     ]);
+  });
+
+  it('segmenta formatação inline (alíneas e expressões latinas) preservando 100% verbatim', () => {
+    const sample = `PROJETO DE LEI Nº 42, DE 2026
+
+Dispõe sobre critérios per capita e pro rata.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º Regras gerais:
+I – critérios básicos:
+a) verificação da cota per capita e pro rata sem decaputamento;
+b) observância do caput do art. 2º.
+“c) alínea em bloco alterador.” (NR)
+Parágrafo único. Sem prejuízo do disposto no caput, aplica-se a regra.`;
+
+    const ast = parseLegislativeText(sample);
+    const flat = flattenAst(ast);
+
+    for (const node of flat) {
+      const segments = formatLegislativeRuns(node);
+      expect(segments.map((s) => s.text).join('')).toBe(formatNodeLine(node));
+    }
+
+    const alineaA = flat.find((n) => n.normalizedKey === 'art.1.inc.I.ali.a')!;
+    const segsA = formatLegislativeRuns(alineaA);
+    expect(segsA.filter((s) => s.italics).map((s) => s.text)).toEqual([
+      'a)',
+      'per capita',
+      'pro rata',
+    ]);
+    expect(segsA.some((s) => s.italics && s.text.includes('decaputamento'))).toBe(false);
+
+    const alineaQuoted = flat.find((n) => n.type === 'alinea' && n.quotePrefix === '“')!;
+    const segsQuoted = formatLegislativeRuns(alineaQuoted);
+    expect(segsQuoted[0]).toEqual({ text: '“' });
+    expect(segsQuoted[1]).toEqual({ text: 'c)', italics: true });
+
+    const parUnico = flat.find((n) => n.type === 'paragrafo')!;
+    const segsPar = formatLegislativeRuns(parUnico);
+    expect(segsPar.filter((s) => s.italics).map((s) => s.text)).toEqual(['caput']);
+  });
+
+  it('exporta .docx no padrão A4 Senado/CLG com recuo uniforme de 2,5cm na 1ª linha e itálico apenas em alíneas/latim', async () => {
+    const sample = `PROJETO DE LEI Nº 42, DE 2026
+
+Dispõe sobre a Política Nacional de Fomento Educacional e dá outras providências.
+
+O CONGRESSO NACIONAL decreta:
+
+CAPÍTULO I
+DAS DISPOSIÇÕES GERAIS
+
+Art. 1º Esta Lei institui o programa nacional:
+I – diretriz inicial de governança para aprendizagem;
+a) fomento à rede de articulação federativa;
+1. apoio técnico contínuo aos entes federativos.
+Parágrafo único. A adesão prevista no caput depende de regulamento.
+
+Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const blob = await exportAstToDocxBlob(parseLegislativeText(sample));
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    const documentXml = await zip.file('word/document.xml')!.async('string');
+    const stylesXml = await zip.file('word/styles.xml')!.async('string');
+
+    expect(documentXml).toContain('Arial');
+    expect(stylesXml).toContain('Arial');
+    expect(documentXml).not.toContain('Calibri');
+    expect(stylesXml).not.toContain('Calibri');
+
+    const root = parseXml(documentXml)!;
+    const body = findChild(root, 'body')!;
+    const sectPr = findChild(body, 'sectPr')!;
+    const pgSz = findChild(sectPr, 'pgSz')!;
+    const pgMar = findChild(sectPr, 'pgMar')!;
+
+    expect(pgSz.attrs['w:w']).toBe('11905');
+    expect(pgSz.attrs['w:h']).toBe('16837');
+    expect(pgMar.attrs['w:top']).toBe('1700');
+    expect(pgMar.attrs['w:left']).toBe('1700');
+    expect(pgMar.attrs['w:right']).toBe('1417');
+    expect(pgMar.attrs['w:bottom']).toBe('1417');
+
+    const paragraphs = findChildren(body, 'p');
+    const byStartsWith = (prefix: string) =>
+      paragraphs.find((p) => getTextContent(p).startsWith(prefix))!;
+
+    const epigP = byStartsWith('PROJETO DE LEI');
+    const epigRunPr = findChild(findChild(epigP, 'r')!, 'rPr')!;
+    expect(findChild(epigRunPr, 'sz')?.attrs['w:val']).toBe('26');
+    expect(findChild(epigRunPr, 'b')).toBeDefined();
+    expect(findChild(findChild(epigP, 'pPr')!, 'jc')?.attrs['w:val']).toBe('center');
+
+    const ementaP = byStartsWith('Dispõe sobre');
+    const ementaPpr = findChild(ementaP, 'pPr')!;
+    expect(findChild(ementaPpr, 'ind')?.attrs['w:left']).toBe('4251');
+    const ementaRuns = findChildren(ementaP, 'r');
+    for (const r of ementaRuns) {
+      const rPr = findChild(r, 'rPr');
+      expect(findChild(rPr!, 'sz')?.attrs['w:val']).toBe('22');
+      expect(findChild(rPr!, 'i')).toBeUndefined();
+    }
+
+    const capLine1 = byStartsWith('CAPÍTULO I');
+    const capLine2 = byStartsWith('DAS DISPOSIÇÕES GERAIS');
+    expect(findChild(findChild(capLine1, 'pPr')!, 'spacing')?.attrs['w:before']).toBe('360');
+    expect(findChild(findChild(capLine2, 'pPr')!, 'spacing')?.attrs['w:before']).toBe('0');
+    expect(findChild(findChild(capLine2, 'pPr')!, 'spacing')?.attrs['w:after']).toBe('200');
+
+    for (const prefix of [
+      'O CONGRESSO NACIONAL',
+      'Art. 1º',
+      'I –',
+      'a)',
+      '1.',
+      'Parágrafo único.',
+      'Art. 2º',
+    ]) {
+      const p = byStartsWith(prefix);
+      const pPr = findChild(p, 'pPr')!;
+      const ind = findChild(pPr, 'ind')!;
+      expect(ind.attrs['w:firstLine']).toBe('1417');
+      expect(ind.attrs['w:left']).toBeUndefined();
+
+      const spacing = findChild(pPr, 'spacing')!;
+      expect(spacing.attrs['w:line']).toBe('360');
+      if (prefix !== 'O CONGRESSO NACIONAL') {
+        expect(spacing.attrs['w:after']).toBe('120');
+      }
+    }
+
+    const alineaP = byStartsWith('a)');
+    const alineaRuns = findChildren(alineaP, 'r');
+    expect(getTextContent(alineaRuns[0])).toBe('a)');
+    expect(findChild(findChild(alineaRuns[0], 'rPr')!, 'i')).toBeDefined();
+    expect(findChild(findChild(alineaRuns[1], 'rPr')!, 'i')).toBeUndefined();
+
+    const parP = byStartsWith('Parágrafo único.');
+    const parRuns = findChildren(parP, 'r');
+    const italicParRuns = parRuns.filter((r) => findChild(findChild(r, 'rPr')!, 'i'));
+    expect(italicParRuns.map((r) => getTextContent(r))).toEqual(['caput']);
   });
 });

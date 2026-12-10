@@ -533,19 +533,28 @@ select:focus {
 }
 
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
   .app-header-sticky,
   .topbar,
   .stepper,
   .no-print {
     display: none !important;
   }
+  html,
   body {
+    margin: 0;
+    padding: 0;
     background: #ffffff;
     font-family: Arial, 'Helvetica Neue', Helvetica, sans-serif;
+    color: #000000;
   }
   .main-content {
     max-width: 100%;
     padding: 0;
+    margin: 0;
   }
   .card {
     box-shadow: none;
@@ -553,7 +562,7 @@ select:focus {
     padding: 0;
   }
 
-  /* Modo padrão ou print-mode-text: apenas o texto final normativo limpo e formatado segundo a LC 95/98 */
+  /* Modo padrão ou print-mode-text: apenas o texto final normativo limpo no padrão A4 Senado/CLG */
   body:not(.print-mode-report) .print-col-text,
   body:not(.print-mode-report) .print-col-report,
   body:not(.print-mode-report) .print-report-header {
@@ -565,53 +574,93 @@ select:focus {
   body:not(.print-mode-report) .print-final-text-doc {
     display: block !important;
     font-family: Arial, 'Helvetica Neue', Helvetica, sans-serif;
-    font-size: 11.5pt;
-    line-height: 1.6;
+    font-size: 12pt;
+    line-height: 1.5;
     color: #000000;
   }
+  .print-page-frame {
+    width: 100%;
+    border-collapse: collapse;
+    border-spacing: 0;
+    border: 0;
+    table-layout: fixed;
+  }
+  .print-page-frame thead {
+    display: table-header-group;
+  }
+  .print-page-frame tfoot {
+    display: table-footer-group;
+  }
+  .print-page-frame td {
+    padding: 0;
+    border: 0;
+  }
+  .print-page-margin-top {
+    height: 3cm;
+  }
+  .print-page-margin-bottom {
+    height: 2.5cm;
+  }
+  .print-page-body {
+    padding: 0 2.5cm 0 3cm;
+  }
   .print-node {
-    margin: 0 0 0.45rem 0;
+    margin: 0 0 6pt 0;
+    padding: 0;
     text-align: justify;
-    white-space: pre-wrap;
+    white-space: normal;
+    orphans: 2;
+    widows: 2;
   }
   .print-node-epigrafe {
-    text-align: center;
+    font-size: 13pt;
     font-weight: 700;
-    margin-bottom: 1rem;
+    text-align: center;
+    text-indent: 0;
+    margin: 0 0 18pt 0;
+    break-after: avoid;
+    page-break-after: avoid;
   }
   .print-node-ementa {
-    margin-left: 40%;
+    font-size: 11pt;
+    font-style: normal;
     text-align: justify;
-    font-style: italic;
-    margin-bottom: 1rem;
+    text-indent: 0;
+    margin: 0 0 18pt 7.5cm;
   }
   .print-node-preambulo {
+    font-size: 12pt;
     text-align: justify;
-    margin-bottom: 0.9rem;
+    text-indent: 2.5cm;
+    margin: 0 0 12pt 0;
+    break-after: avoid;
+    page-break-after: avoid;
   }
   .print-node-heading {
-    text-align: center;
+    font-size: 12pt;
     font-weight: 700;
-    margin-top: 1.1rem;
-    margin-bottom: 0.5rem;
+    text-align: center;
+    text-indent: 0;
+    white-space: pre-line;
+    margin: 18pt 0 10pt 0;
+    break-after: avoid;
+    page-break-after: avoid;
   }
   .print-node-artigo,
   .print-node-paragrafo,
-  .print-node-bloco_alteracao {
-    text-indent: 1.5cm;
-  }
-  .print-node-inciso {
-    padding-left: 1.2cm;
-  }
-  .print-node-alinea {
-    padding-left: 2cm;
-  }
-  .print-node-item {
-    padding-left: 2.8cm;
+  .print-node-inciso,
+  .print-node-alinea,
+  .print-node-item,
+  .print-node-bloco_alteracao,
+  .print-node-texto_livre {
+    text-indent: 2.5cm;
+    padding-left: 0;
+    margin-left: 0;
   }
   .print-node-fecho {
-    margin-top: 1.6rem;
     text-align: left;
+    text-indent: 2.5cm;
+    margin: 18pt 0 6pt 0;
   }
 
   /* Modo print-mode-report: apenas o relatório de qualidade e certificado */
@@ -621,6 +670,9 @@ select:focus {
   }
   body.print-mode-report .grid-2 {
     display: block !important;
+  }
+  body.print-mode-report .print-col-report {
+    padding: 1.5cm 1.8cm;
   }
   body.print-mode-report .print-report-header {
     display: block !important;
