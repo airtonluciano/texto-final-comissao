@@ -39,3 +39,8 @@ npm run preview
 O workflow em `.github/workflows/deploy-pages.yml` executa os testes (`npm test`), compila a PWA (`npm run build`) e publica `./dist` no GitHub Pages automaticamente a cada push na branch `main`.
 
 > Caso ainda não esteja ativado no repositório, habilite em **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+
+## Roadmap Futuro (v2)
+
+Após a rodada de validação com usuários da v1, está prevista a implementação isolada e somente-leitura da **Verificação contra Norma Vigente** (`normas.leg.br` e Dados Abertos do Senado Federal), detalhada em [docs/ROADMAP-NORMA-VIGENTE.md](docs/ROADMAP-NORMA-VIGENTE.md).
+
