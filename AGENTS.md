@@ -83,7 +83,7 @@ Este arquivo fornece contexto contínuo para agentes (incluindo instâncias loca
 - **Testes (`tests/`):**
   - `parser.test.ts`, `verbatimLock.test.ts`, `turnEngine.test.ts`, `lc95Auditor.test.ts`, `finalReviewEngine.test.ts`, `docxImport.test.ts`, `lexmlImport.test.ts`.
 - **Documentação:**
-  - `README.md`, `docs/ROADMAP-NORMA-VIGENTE.md`.
+  - `README.md`, `docs/ROADMAP.md` (roadmap geral), `docs/ROADMAP-NORMA-VIGENTE.md`.
 
 ---
 
@@ -105,5 +105,6 @@ npm run dev       # Servidor local de desenvolvimento
 ## 6. Estado Atual & Próximos Passos (v2)
 
 - A **v1** está funcional, testada e implantada no GitHub Pages, pronta para rodada de testes com humanos.
+- A visão consolidada das etapas está em [`docs/ROADMAP.md`](docs/ROADMAP.md): **v1.1** (testes humanos e estabilização) → **v1.2** (assistente de primeiro uso, manual do usuário com Starlight e guias de API Key por provedor, incluindo novo provedor dedicado Anthropic) → **v2**.
 - O plano da **v2 — Verificação contra Norma Vigente (`normas.leg.br` / Dados Abertos do Senado Federal)** está documentado em [`docs/ROADMAP-NORMA-VIGENTE.md`](docs/ROADMAP-NORMA-VIGENTE.md).
 - **Regra de retomada:** iniciar a Fase 0 da v2 somente após o feedback dos testes humanos da v1, mantendo o novo módulo (`src/normas/`) totalmente desacoplado e somente-leitura no Passo 3.

@@ -1,7 +1,7 @@
 # Roadmap v2 — Verificação contra Norma Vigente (`normas.leg.br` / Senado Federal)
 
 > **Status:** Planejado para a **v2**  
-> **Gatilho de início:** Iniciar apenas **após** uma rodada real de testes com humanos sobre o Construtor de Texto Final (v1).
+> **Gatilho de início:** Iniciar apenas **após** uma rodada real de testes com humanos sobre o Construtor de Texto Final (v1) e, preferencialmente, após a v1.2 (Onboarding & Documentação) — ver [`ROADMAP.md`](ROADMAP.md).
 
 ---
 
