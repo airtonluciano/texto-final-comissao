@@ -4,6 +4,7 @@ import {
   FileCheck2,
   FileInput,
   FilePlus2,
+  HelpCircle,
   KeyRound,
   Layers,
   Scale,
@@ -32,6 +33,11 @@ import { IntakeView } from './components/IntakeView';
 import { TurnWorkbench } from './components/TurnWorkbench';
 import { QualityReportView } from './components/QualityReportView';
 import { LlmSettingsModal } from './components/LlmSettingsModal';
+import { OnboardingModal } from './components/onboarding/OnboardingModal';
+import {
+  markOnboardingCompleted,
+  shouldAutoOpenOnboarding,
+} from './components/onboarding/onboardingSteps';
 
 type AppStep = 'intake' | 'turns' | 'report';
 
@@ -73,6 +79,14 @@ export const App: React.FC = () => {
   const [llmConfig, setLlmConfig] = useState<LlmConfig>(DEFAULT_LLM_CONFIG);
   const [apiKeyInMemory, setApiKeyInMemory] = useState<string>('');
   const [showLlmModal, setShowLlmModal] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => shouldAutoOpenOnboarding());
+
+  const handleCloseOnboarding = (dontShowAgain: boolean) => {
+    if (dontShowAgain) {
+      markOnboardingCompleted();
+    }
+    setShowOnboarding(false);
+  };
 
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -386,7 +400,7 @@ export const App: React.FC = () => {
     <div className="app-shell">
       <div className="app-header-sticky">
         <header className="topbar">
-          <div className="brand">
+          <div className="brand" data-onboarding="brand">
             <Scale size={26} />
             <div>
               <h1>Construtor de Texto Final</h1>
@@ -394,7 +408,7 @@ export const App: React.FC = () => {
             </div>
           </div>
 
-          <div className="topbar-actions">
+          <div className="topbar-actions" data-onboarding="topbar-actions">
             {!isOnline && (
               <span className="pill warn">
                 <WifiOff size={13} /> Modo Offline Ativo
@@ -423,9 +437,20 @@ export const App: React.FC = () => {
             <button
               type="button"
               className="btn btn-ghost-light btn-sm"
+              data-onboarding="btn-llm"
               onClick={() => setShowLlmModal(true)}
             >
               <KeyRound size={14} /> Configurar LLM (BYOK)
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-ghost-light btn-sm"
+              onClick={() => setShowOnboarding(true)}
+              title="Rever tour guiado de primeiro uso"
+              aria-label="Ajuda e rever tour"
+            >
+              <HelpCircle size={14} /> Ajuda
             </button>
           </div>
         </header>
@@ -434,6 +459,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             className={`step-btn ${step === 'intake' ? 'active' : ''}`}
+            data-onboarding="step-intake"
             onClick={() => setStep('intake')}
           >
             <FileInput size={15} /> 1. Texto Inicial &amp; Emendas
@@ -441,6 +467,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             className={`step-btn ${step === 'turns' ? 'active' : ''}`}
+            data-onboarding="step-turns"
             disabled={!session}
             onClick={() => setStep('turns')}
           >
@@ -450,6 +477,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             className={`step-btn ${step === 'report' ? 'active' : ''}`}
+            data-onboarding="step-report"
             disabled={!session}
             onClick={() => setStep('report')}
           >
@@ -459,6 +487,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             className="btn btn-sm"
+            data-onboarding="btn-new-project"
             style={{ marginLeft: 'auto' }}
             onClick={handleNewProject}
             title="Limpar proposição e emendas atuais para iniciar um novo projeto"
@@ -522,6 +551,15 @@ export const App: React.FC = () => {
           onClose={() => setShowLlmModal(false)}
         />
       )}
+
+      <OnboardingModal
+        isOpen={showOnboarding}
+        onClose={handleCloseOnboarding}
+        onOpenLlmSettings={() => {
+          setShowOnboarding(false);
+          setShowLlmModal(true);
+        }}
+      />
     </div>
   );
 };
