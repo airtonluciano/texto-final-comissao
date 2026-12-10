@@ -7,6 +7,7 @@ import {
   ONBOARDING_STEPS,
   ONBOARDING_STORAGE_KEY,
   clampStepIndex,
+  computeSpotlightGeometry,
   getNextStepIndex,
   getPrevStepIndex,
   isOnboardingCompleted,
@@ -204,5 +205,54 @@ describe('Assistente de Primeiro Uso (Onboarding v1.2 - Demonstração Interativ
     );
     expect(lastStepHtml).toContain('Passo 7 de 7');
     expect(lastStepHtml).toContain('Concluir');
+  });
+
+  it('recorta a borda de destaque abaixo do cabeçalho fixo e dentro da viewport', () => {
+    // 1. Painel alto dentro de <main> (Passo 6): recorta na base e mantém zIndex 35 (< 40 do cabeçalho)
+    const tallMainPanel = computeSpotlightGeometry({
+      targetRect: { top: 180, left: 700, right: 1320, bottom: 1380, width: 620, height: 1200 },
+      viewportWidth: 1400,
+      viewportHeight: 800,
+      headerBottom: 120,
+      isInsideHeader: false,
+    });
+    expect(tallMainPanel).not.toBeNull();
+    expect(tallMainPanel!.top).toBe(176);
+    expect(tallMainPanel!.top + tallMainPanel!.height).toBeLessThanOrEqual(796);
+    expect(tallMainPanel!.zIndex).toBe(35);
+
+    // 2. Alvo parcialmente rolado sob o cabeçalho: nunca invade acima de headerBottom + 4
+    const partiallyUnderHeader = computeSpotlightGeometry({
+      targetRect: { top: -150, left: 700, right: 1320, bottom: 400, width: 620, height: 550 },
+      viewportWidth: 1400,
+      viewportHeight: 800,
+      headerBottom: 120,
+      isInsideHeader: false,
+    });
+    expect(partiallyUnderHeader).not.toBeNull();
+    expect(partiallyUnderHeader!.top).toBe(124);
+    expect(partiallyUnderHeader!.zIndex).toBe(35);
+
+    // 3. Alvo completamente oculto sob o cabeçalho: oculta o spotlight (retorna null)
+    const hiddenUnderHeader = computeSpotlightGeometry({
+      targetRect: { top: -300, left: 700, right: 1320, bottom: 110, width: 620, height: 410 },
+      viewportWidth: 1400,
+      viewportHeight: 800,
+      headerBottom: 120,
+      isInsideHeader: false,
+    });
+    expect(hiddenUnderHeader).toBeNull();
+
+    // 4. Alvo dentro do próprio cabeçalho fixo: mantém zIndex 45 (> 40 do cabeçalho e < 105 do cartão)
+    const insideHeader = computeSpotlightGeometry({
+      targetRect: { top: 12, left: 24, right: 320, bottom: 52, width: 296, height: 40 },
+      viewportWidth: 1400,
+      viewportHeight: 800,
+      headerBottom: 120,
+      isInsideHeader: true,
+    });
+    expect(insideHeader).not.toBeNull();
+    expect(insideHeader!.top).toBe(8);
+    expect(insideHeader!.zIndex).toBe(45);
   });
 });

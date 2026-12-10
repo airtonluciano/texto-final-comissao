@@ -622,7 +622,7 @@ select:focus {
 /* Assistente de Primeiro Uso (Onboarding v1.2 — Demonstração Ao Vivo) */
 .onboarding-spotlight-ring {
   position: fixed;
-  z-index: 101;
+  z-index: 35;
   pointer-events: none;
   border-radius: 10px;
   border: 2.5px solid #0f766e;

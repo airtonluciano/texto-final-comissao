@@ -17,7 +17,9 @@ import {
   ONBOARDING_STEPS,
   OnboardingIconKey,
   OnboardingStep,
+  SpotlightGeometry,
   clampStepIndex,
+  computeSpotlightGeometry,
   getNextStepIndex,
   getPrevStepIndex,
 } from './onboardingSteps';
@@ -28,13 +30,6 @@ interface OnboardingModalProps {
   onClose: (dontShowAgain: boolean) => void;
   onStepChange?: (step: OnboardingStep, stepIndex: number) => void;
   onOpenLlmSettings?: () => void;
-}
-
-interface SpotlightRect {
-  top: number;
-  left: number;
-  width: number;
-  height: number;
 }
 
 function renderStepIcon(iconKey: OnboardingIconKey): React.ReactNode {
@@ -67,7 +62,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
     clampStepIndex(initialStepIndex, ONBOARDING_STEPS.length)
   );
   const [dontShowAgain, setDontShowAgain] = useState(false);
-  const [spotlightRect, setSpotlightRect] = useState<SpotlightRect | null>(null);
+  const [spotlightRect, setSpotlightRect] = useState<SpotlightGeometry | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -99,6 +94,9 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
       return;
     }
 
+    // Garante que qualquer rolagem manual feita em um passo longo não mantenha o passo seguinte sob o cabeçalho
+    window.scrollTo({ top: 0, behavior: 'auto' });
+
     let scrolledForStep = false;
     const measureSpotlight = (allowScroll: boolean) => {
       const selector = currentStep.targetSelector;
@@ -118,41 +116,39 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
         return;
       }
 
-      const stickyOffset = 135;
-      const outOfView =
-        rect.top < stickyOffset ||
-        rect.bottom > window.innerHeight - 20 ||
-        rect.left < 0 ||
-        rect.right > window.innerWidth;
+      const stickyHeader = document.querySelector('.app-header-sticky');
+      const headerBottom = stickyHeader ? stickyHeader.getBoundingClientRect().bottom : 0;
+      const isInsideHeader = Boolean(stickyHeader && stickyHeader.contains(el));
 
-      if (allowScroll && outOfView && !scrolledForStep) {
+      if (
+        allowScroll &&
+        !isInsideHeader &&
+        !scrolledForStep &&
+        (rect.top < headerBottom + 8 || rect.top > window.innerHeight - 120)
+      ) {
         scrolledForStep = true;
-        if (typeof el.scrollIntoView === 'function') {
-          el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }
+        const desiredTop = Math.max(0, window.scrollY + rect.top - headerBottom - 16);
+        window.scrollTo({ top: desiredTop, behavior: 'auto' });
       }
 
       const freshRect = el.getBoundingClientRect();
-      const isVisible =
-        freshRect.width > 0 &&
-        freshRect.height > 0 &&
-        freshRect.bottom > 0 &&
-        freshRect.right > 0 &&
-        freshRect.top < window.innerHeight &&
-        freshRect.left < window.innerWidth;
-
-      if (!isVisible) {
-        setSpotlightRect(null);
-        return;
-      }
-
-      const pad = 4;
-      setSpotlightRect({
-        top: Math.max(2, freshRect.top - pad),
-        left: Math.max(2, freshRect.left - pad),
-        width: Math.min(window.innerWidth - 4, freshRect.width + pad * 2),
-        height: freshRect.height + pad * 2,
+      const freshHeaderBottom = stickyHeader ? stickyHeader.getBoundingClientRect().bottom : 0;
+      const geometry = computeSpotlightGeometry({
+        targetRect: {
+          top: freshRect.top,
+          left: freshRect.left,
+          right: freshRect.right,
+          bottom: freshRect.bottom,
+          width: freshRect.width,
+          height: freshRect.height,
+        },
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        headerBottom: freshHeaderBottom,
+        isInsideHeader,
       });
+
+      setSpotlightRect(geometry);
     };
 
     const rafId = window.requestAnimationFrame(() => measureSpotlight(true));
@@ -209,6 +205,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
             left: `${spotlightRect.left}px`,
             width: `${spotlightRect.width}px`,
             height: `${spotlightRect.height}px`,
+            zIndex: spotlightRect.zIndex,
           }}
         />
       )}

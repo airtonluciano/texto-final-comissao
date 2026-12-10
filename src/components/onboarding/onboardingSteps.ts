@@ -216,3 +216,57 @@ export function getNextStepIndex(
 export function getPrevStepIndex(currentIndex: number): number {
   return clampStepIndex(currentIndex - 1);
 }
+
+export interface SpotlightGeometry {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+  zIndex: number;
+}
+
+export function computeSpotlightGeometry(params: {
+  targetRect: {
+    top: number;
+    left: number;
+    right: number;
+    bottom: number;
+    width: number;
+    height: number;
+  };
+  viewportWidth: number;
+  viewportHeight: number;
+  headerBottom: number;
+  isInsideHeader: boolean;
+  pad?: number;
+}): SpotlightGeometry | null {
+  const { targetRect, viewportWidth, viewportHeight, headerBottom, isInsideHeader, pad = 4 } = params;
+  if (targetRect.width <= 0 || targetRect.height <= 0) {
+    return null;
+  }
+
+  const minTop = isInsideHeader ? 2 : Math.max(2, headerBottom + 4);
+  const maxBottom = viewportHeight - 4;
+  const minLeft = 4;
+  const maxRight = viewportWidth - 4;
+
+  const clippedTop = Math.max(minTop, targetRect.top - pad);
+  const clippedBottom = Math.min(maxBottom, targetRect.bottom + pad);
+  const clippedLeft = Math.max(minLeft, targetRect.left - pad);
+  const clippedRight = Math.min(maxRight, targetRect.right + pad);
+
+  const width = clippedRight - clippedLeft;
+  const height = clippedBottom - clippedTop;
+  if (width < 24 || height < 24) {
+    return null;
+  }
+
+  return {
+    top: clippedTop,
+    left: clippedLeft,
+    width,
+    height,
+    zIndex: isInsideHeader ? 45 : 35,
+  };
+}
+
