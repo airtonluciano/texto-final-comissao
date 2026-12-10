@@ -25,6 +25,7 @@ const MARGIN_BOTTOM = convertMillimetersToTwip(25);
 const FIRST_LINE_INDENT = convertMillimetersToTwip(25);
 const EMENTA_LEFT_INDENT = convertMillimetersToTwip(75);
 const LINE_SPACING_1_5 = { line: 360, lineRule: LineRuleType.AUTO };
+const LINE_SPACING_SINGLE = { line: 240, lineRule: LineRuleType.AUTO };
 
 const SIZE_BODY = 24; // 12pt
 const SIZE_EMENTA = 22; // 11pt
@@ -70,7 +71,7 @@ export async function exportAstToDocxBlob(ast: LegislativeNode[]): Promise<Blob>
         new Paragraph({
           alignment: AlignmentType.JUSTIFIED,
           indent: { left: EMENTA_LEFT_INDENT },
-          spacing: { before: 0, after: 360, ...LINE_SPACING_1_5 },
+          spacing: { before: 0, after: 360, ...LINE_SPACING_SINGLE },
           children: buildTextRuns(node, SIZE_EMENTA),
         })
       );

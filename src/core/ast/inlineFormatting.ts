@@ -44,9 +44,9 @@ function splitLatinItalics(text: string): FormattedTextSegment[] {
 }
 
 /**
- * Segmenta um nó legislativo para formatação visual (negrito em títulos/agrupamentos,
- * itálico em rótulos de alíneas e expressões latinas canônicas como "caput"),
- * preservando 100% verbatim os caracteres originais de `formatNodeLine(node)`.
+ * Segmenta um nó legislativo para formatação visual (negrito em títulos/agrupamentos
+ * e itálico em expressões latinas canônicas como "caput"), preservando 100% verbatim
+ * os caracteres originais de `formatNodeLine(node)`.
  */
 export function formatLegislativeRuns(node: LegislativeNode): FormattedTextSegment[] {
   const line = formatNodeLine(node);
@@ -58,22 +58,6 @@ export function formatLegislativeRuns(node: LegislativeNode): FormattedTextSegme
 
   if (node.type === 'preambulo' || node.type === 'fecho') {
     return [{ text: line }];
-  }
-
-  if (node.type === 'alinea' && node.label) {
-    const quotePrefix = node.quotePrefix ?? '';
-    if (quotePrefix && line.startsWith(`${quotePrefix}${node.label}`)) {
-      const rest = line.slice(quotePrefix.length + node.label.length);
-      return [
-        { text: quotePrefix },
-        { text: node.label, italics: true },
-        ...splitLatinItalics(rest),
-      ];
-    }
-    if (line.startsWith(node.label)) {
-      const rest = line.slice(node.label.length);
-      return [{ text: node.label, italics: true }, ...splitLatinItalics(rest)];
-    }
   }
 
   const segments = splitLatinItalics(line);

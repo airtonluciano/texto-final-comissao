@@ -524,7 +524,7 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
     ]);
   });
 
-  it('segmenta formatação inline (alíneas e expressões latinas) preservando 100% verbatim', () => {
+  it('segmenta formatação inline (expressões latinas em itálico, sem itálico em alíneas) preservando 100% verbatim', () => {
     const sample = `PROJETO DE LEI Nº 42, DE 2026
 
 Dispõe sobre critérios per capita e pro rata.
@@ -549,7 +549,6 @@ Parágrafo único. Sem prejuízo do disposto no caput, aplica-se a regra.`;
     const alineaA = flat.find((n) => n.normalizedKey === 'art.1.inc.I.ali.a')!;
     const segsA = formatLegislativeRuns(alineaA);
     expect(segsA.filter((s) => s.italics).map((s) => s.text)).toEqual([
-      'a)',
       'per capita',
       'pro rata',
     ]);
@@ -557,15 +556,14 @@ Parágrafo único. Sem prejuízo do disposto no caput, aplica-se a regra.`;
 
     const alineaQuoted = flat.find((n) => n.type === 'alinea' && n.quotePrefix === '“')!;
     const segsQuoted = formatLegislativeRuns(alineaQuoted);
-    expect(segsQuoted[0]).toEqual({ text: '“' });
-    expect(segsQuoted[1]).toEqual({ text: 'c)', italics: true });
+    expect(segsQuoted.some((s) => s.italics)).toBe(false);
 
     const parUnico = flat.find((n) => n.type === 'paragrafo')!;
     const segsPar = formatLegislativeRuns(parUnico);
     expect(segsPar.filter((s) => s.italics).map((s) => s.text)).toEqual(['caput']);
   });
 
-  it('exporta .docx no padrão A4 Senado/CLG com recuo uniforme de 2,5cm na 1ª linha e itálico apenas em alíneas/latim', async () => {
+  it('exporta .docx no padrão A4 Senado/CLG com ementa em espaçamento simples, recuo de 2,5cm na 1ª linha e itálico apenas em latim', async () => {
     const sample = `PROJETO DE LEI Nº 42, DE 2026
 
 Dispõe sobre a Política Nacional de Fomento Educacional e dá outras providências.
@@ -619,6 +617,7 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
     const ementaP = byStartsWith('Dispõe sobre');
     const ementaPpr = findChild(ementaP, 'pPr')!;
     expect(findChild(ementaPpr, 'ind')?.attrs['w:left']).toBe('4251');
+    expect(findChild(ementaPpr, 'spacing')?.attrs['w:line']).toBe('240');
     const ementaRuns = findChildren(ementaP, 'r');
     for (const r of ementaRuns) {
       const rPr = findChild(r, 'rPr');
@@ -656,9 +655,9 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
 
     const alineaP = byStartsWith('a)');
     const alineaRuns = findChildren(alineaP, 'r');
-    expect(getTextContent(alineaRuns[0])).toBe('a)');
-    expect(findChild(findChild(alineaRuns[0], 'rPr')!, 'i')).toBeDefined();
-    expect(findChild(findChild(alineaRuns[1], 'rPr')!, 'i')).toBeUndefined();
+    for (const r of alineaRuns) {
+      expect(findChild(findChild(r, 'rPr')!, 'i')).toBeUndefined();
+    }
 
     const parP = byStartsWith('Parágrafo único.');
     const parRuns = findChildren(parP, 'r');

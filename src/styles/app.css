@@ -624,6 +624,7 @@ select:focus {
   .print-node-ementa {
     font-size: 11pt;
     font-style: normal;
+    line-height: 1.15;
     text-align: justify;
     text-indent: 0;
     margin: 0 0 18pt 7.5cm;
