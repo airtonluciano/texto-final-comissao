@@ -38,6 +38,7 @@ import { triggerFileDownload } from '../io/storage';
 interface Props {
   session: ConsolidationSession;
   report: QualityReport | null;
+  initialSeverityFilter?: 'all' | 'issues' | 'error' | 'warning' | 'ok';
   onApplyFinalRevision: (nextAst: LegislativeNode[], record: FinalRevisionRecord) => void;
   onUndoLastFinalRevision: () => void;
   onRevertAllFinalRevisions: () => void;
@@ -62,6 +63,7 @@ function getPrintNodeClass(node: LegislativeNode): string {
 export const QualityReportView: React.FC<Props> = ({
   session,
   report,
+  initialSeverityFilter = 'all',
   onApplyFinalRevision,
   onUndoLastFinalRevision,
   onRevertAllFinalRevisions,
@@ -70,7 +72,9 @@ export const QualityReportView: React.FC<Props> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const [layerFilter, setLayerFilter] = useState<'all' | AuditLayer>('all');
-  const [severityFilter, setSeverityFilter] = useState<'all' | 'issues' | 'error' | 'warning' | 'ok'>('all');
+  const [severityFilter, setSeverityFilter] = useState<'all' | 'issues' | 'error' | 'warning' | 'ok'>(
+    initialSeverityFilter
+  );
 
   const [activeMechPreview, setActiveMechPreview] = useState<MechanicalFixProposal | null>(null);
   const [activeManualEdit, setActiveManualEdit] = useState<{
@@ -221,12 +225,12 @@ export const QualityReportView: React.FC<Props> = ({
       </div>
 
       {/* Coluna Esquerda: Texto Final Consolidado */}
-      <div className="card print-col-text">
+      <div className="card print-col-text" data-onboarding="report-final-text">
         <div className="card-header">
           <h2>
             <FileText size={18} /> Texto Final Consolidado
           </h2>
-          <div className="row-gap no-print">
+          <div className="row-gap no-print" data-onboarding="report-export-bar">
             <button type="button" className="btn btn-sm" onClick={handleCopy}>
               <Copy size={14} /> {copied ? 'Copiado!' : 'Copiar Texto'}
             </button>
@@ -249,7 +253,7 @@ export const QualityReportView: React.FC<Props> = ({
       </div>
 
       {/* Coluna Direita: Relatório de Qualidade em 3 Camadas + Revisão Final */}
-      <div className="print-col-report">
+      <div className="print-col-report" data-onboarding="report-audit-panel">
         {report && (
           <>
             <div className="print-report-header">

@@ -1,3 +1,5 @@
+import { OnboardingDemoStage } from './onboardingDemo';
+
 export const ONBOARDING_STORAGE_KEY = 'onboarding.v1.concluido';
 
 export type OnboardingIconKey =
@@ -9,6 +11,8 @@ export type OnboardingIconKey =
   | 'download'
   | 'wifi-off';
 
+export type OnboardingDockPosition = 'bottom-right' | 'bottom-left';
+
 export interface OnboardingStep {
   id: string;
   stepNumber: number;
@@ -19,6 +23,8 @@ export interface OnboardingStep {
   tip?: string;
   iconKey: OnboardingIconKey;
   targetSelector?: string;
+  demoStage: OnboardingDemoStage;
+  dock: OnboardingDockPosition;
   actionId?: 'open_llm_modal';
   actionLabel?: string;
 }
@@ -30,109 +36,123 @@ export const ONBOARDING_STEPS: readonly OnboardingStep[] = [
     badge: 'Princípio Fundamental',
     title: 'Construtor de Texto Final e Fidelidade Literal',
     summary:
-      'Consolide proposições legislativas a partir de um texto inicial e de emendas aprovadas, em turnos, com estrito cumprimento à LC nº 95/1998.',
+      'Veja ao fundo uma simulação real com o PL nº 123, de 2026: cada emenda aprovada é aplicada em turnos sob estrita observância à LC nº 95/1998.',
     highlights: [
       'Trava Verbatim absoluta: nenhuma palavra é inventada ou alterada externamente (0 palavras externas garantidas).',
-      'Toda alteração fica registrada com proveniência, diff palavra a palavra e hashes SHA-256.',
-      'Fluxo em 3 passos: Entrada → Mesa de Turnos → Texto Final & Qualidade.',
+      'Fluxo completo em 3 etapas: Entrada (Passo 1) → Mesa de Turnos (Passo 2) → Texto Final & Qualidade (Passo 3).',
+      'Demonstração 100% isolada em memória: seus dados reais não são alterados nem gravados.',
     ],
-    tip: 'Use os botões do cabeçalho ou as setas do teclado (← / →) para navegar pelo tour. Pressione Esc para fechar.',
+    tip: 'Avance pelos passos para acompanhar a tela mudar ao vivo por trás do guia. Use ← / → ou clique nos indicadores.',
     iconKey: 'scale',
     targetSelector: '[data-onboarding="brand"]',
+    demoStage: 'intake',
+    dock: 'bottom-right',
   },
   {
     id: 'step-1-intake',
     stepNumber: 2,
     badge: 'Passo 1 de 3',
-    title: 'Texto Inicial e Emendas Aprovadas',
+    title: 'Texto Inicial e Fila de Emendas Aprovadas',
     summary:
-      'Carregue o texto inicial da proposição e a fila de emendas aprovadas nos formatos mais usados nas comissões.',
+      'À esquerda fica o texto inicial da proposição; à direita, a fila ordenada das 3 emendas que serão processadas uma por vez.',
     highlights: [
-      'Texto inicial: cole o texto ou importe .txt, .docx (descartando tudo após JUSTIFICAÇÃO) ou pacote estruturado LexML (.zip / .zip.zip / .xml).',
+      'Texto inicial: cole o texto ou importe .txt, .docx (descartando tudo após JUSTIFICAÇÃO) ou pacote LexML (.zip / .zip.zip / .xml).',
       'Emendas: cole cada emenda ou importe .txt e arquivos do Editor de Emendas (ETA) em .pdf (com XML embutido) ou .xml.',
-      'Também é possível retomar uma sessão anterior importando o arquivo .json exportado.',
+      'Também é possível retomar uma consolidação anterior importando a Sessão .json exportada.',
     ],
-    tip: 'Quando importar LexML (.zip/.xml) com emendas ETA em PDF/XML, o aplicativo valida automaticamente se a emenda corresponde à proposição inicial.',
+    tip: 'Na importação LexML (.zip/.xml) com emendas ETA em PDF/XML, o aplicativo alerta caso uma emenda aponte para outra proposição.',
     iconKey: 'file-input',
     targetSelector: '[data-onboarding="step-intake"]',
+    demoStage: 'intake',
+    dock: 'bottom-right',
   },
   {
-    id: 'step-2-turns',
+    id: 'step-2-turn1-detail',
     stepNumber: 3,
-    badge: 'Passo 2 de 3',
-    title: 'Mesa de Turnos: Uma Emenda por Vez',
+    badge: 'Passo 2 — Turno 1 de 3',
+    title: 'O Que Acontece em Cada Turno: Comando, Diff e Trava Verbatim',
     summary:
-      'Processe as emendas sequencialmente, conferindo na hora a prévia das alterações e a Trava Verbatim antes de confirmar.',
+      'Agora a tela avançou para o Turno 1 (Emenda nº 1 - CE): observe na coluna direita a prévia automática da alteração e a validação verbatim antes de confirmar.',
     highlights: [
-      'Cada turno mostra as operações propostas, o diff palavra a palavra e a árvore atualizada da proposição.',
-      'Emendas incompatíveis ou superadas podem ser marcadas como "Prejudicada" mantendo histórico íntegro, e você pode voltar (rollback) para qualquer turno anterior.',
-      'Se o interpretador offline exibir o alerta amarelo de "modo manual", significa que o padrão redacional exige mapeamento manual ou apoio opcional de IA.',
+      '1) Leitura do comando: o motor determinístico offline identifica o alvo (inciso II do art. 2º) e propõe a operação "Nova redação".',
+      '2) Trava Verbatim em tempo real: confirma que 100% do texto novo existe literalmente na emenda do turno (0 palavras externas).',
+      '3) Diff palavra a palavra: mostra exatamente o que sai (em vermelho) e o que entra (em verde) antes do clique em Confirmar Turno 1.',
     ],
     iconKey: 'layers',
-    targetSelector: '[data-onboarding="step-turns"]',
+    targetSelector: '[data-onboarding="turn-preview-panel"]',
+    demoStage: 'turns_t1',
+    dock: 'bottom-left',
   },
   {
-    id: 'byok-and-manual',
+    id: 'step-2-turn2-manual-byok',
     stepNumber: 4,
-    badge: 'Modo Híbrido Seguro',
-    title: 'Mapeador Manual Assistido e Conector LLM (BYOK)',
+    badge: 'Passo 2 — Turno 2 e Linha do Tempo',
+    title: 'Histórico com Rollback, Modo Manual, Prejudicada e LLM (BYOK)',
     summary:
-      'Para emendas com redação não canônica, escolha entre o Mapeador Manual Assistido (100% offline) ou um modelo LLM com a sua própria chave.',
+      'Confirmado o Turno 1 (já registrado na Linha do Tempo com hash SHA-256), o Turno 2 abre a Emenda nº 2 - CE com alerta amarelo de modo manual.',
     highlights: [
-      'Mesmo com LLM ativado (Google Gemini, OpenAI-compatível ou Ollama local), a Trava Verbatim rejeita qualquer saída fora do texto literal da emenda.',
-      'Privacidade garantida: sua API Key fica somente em memória RAM durante a aba aberta ou, se preferir, cifrada por PIN no navegador (AES-GCM 256-bit).',
-      'Nenhuma chave de API jamais é salva em sessões .json ou enviada a terceiros além do provedor escolhido por você.',
+      'Alerta amarelo (modo manual): emendas fora dos padrões canônicos abrem o Mapeador Manual Assistido (100% offline e verbatim).',
+      'Conector LLM opcional (BYOK): se quiser apoio para interpretar redações complexas, sua chave fica só na RAM ou cifrada por PIN (AES-GCM), nunca no .json.',
+      'Emendas superadas por decisão anterior (como a Emenda nº 3 neste exemplo) podem ser marcadas como "Prejudicada", e "Desfazer daqui" faz rollback.',
     ],
-    tip: 'Você pode usar todo o aplicativo sem configurar nenhuma API Key; o conector LLM é 100% opcional.',
+    tip: 'Você pode usar todo o aplicativo sem configurar nenhuma API Key; a IA é apenas apoio opcional validado pela mesma Trava Verbatim.',
     iconKey: 'key-round',
-    targetSelector: '[data-onboarding="btn-llm"]',
+    targetSelector: '[data-onboarding="turn-active-card"]',
+    demoStage: 'turns_t2',
+    dock: 'bottom-right',
     actionId: 'open_llm_modal',
     actionLabel: 'Configurar LLM (BYOK)',
   },
   {
-    id: 'step-3-report',
+    id: 'step-3-final-text',
     stepNumber: 5,
-    badge: 'Passo 3 de 3',
-    title: 'Auditoria Formal e Revisão Final',
+    badge: 'Passo 3 — Texto Final',
+    title: 'Minuta Consolidada com Todas as Emendas Aplicadas',
     summary:
-      'Ao concluir os turnos, analise a qualidade formal do texto consolidado e resolva eventuais pendências antes de exportar.',
+      'Com os 3 turnos concluídos (2 aplicadas e 1 prejudicada), a coluna esquerda exibe o texto final já integrando o novo inciso II e o Parágrafo único do art. 3º.',
     highlights: [
-      'Verificação em 3 camadas: articulação, blocos alteradores do art. 12 ((NR), sufixo -A, proibição de renumerar norma alterada), siglas e vigência.',
-      'Use o filtro "Alertas & Erros" para focar apenas no que requer atenção.',
-      'Correções mecânicas têm prévia em diff; ajustes redacionais pontuais podem ser feitos via edição manual com reauditoria integral automática e certificado SHA-256.',
+      'A redação do inciso II do art. 2º reflete a Emenda nº 1, e o art. 3º já recebeu o Parágrafo único da Emenda nº 2 na posição hierárquica correta.',
+      'Nenhuma alteração manual silenciosa ocorreu no texto consolidado durante os turnos.',
+      'Ao mesmo tempo, a coluna direita executa automaticamente a auditoria formal da LC nº 95/1998 sobre esse resultado.',
     ],
     iconKey: 'file-check',
-    targetSelector: '[data-onboarding="step-report"]',
+    targetSelector: '[data-onboarding="report-final-text"]',
+    demoStage: 'report_text',
+    dock: 'bottom-right',
   },
   {
-    id: 'export-and-autosave',
+    id: 'step-3-audit-errors-warnings',
     stepNumber: 6,
-    badge: 'Entrega Limpa',
-    title: 'Exportação em Word/PDF e Salvamento Automático',
+    badge: 'Passo 3 — Erros & Alertas',
+    title: 'Auditoria LC nº 95/1998, Certificado e Correções Assistidas',
     summary:
-      'Gere a minuta final pronta para distribuição e parecer, com salvamento contínuo no seu próprio navegador.',
+      'Repare no painel à direita filtrado em "Alertas & Erros": a auditoria encontrou 1 Erro (revogação genérica no art. 5º) e 2 Alertas (epígrafe e sigla SNBC).',
     highlights: [
-      'Exporte em Word (.docx) ou PDF/impressão com fonte Arial e formatação limpa do texto final (sem o relatório de auditoria misturado).',
-      'Disponíveis também texto puro (.txt), cópia rápida e backup completo da sessão (.json).',
-      'O trabalho em andamento é salvo automaticamente offline em IndexedDB; use "Novo Projeto" no topo quando quiser limpar tudo para outra proposição.',
+      'Erro (LC 95/1998, art. 9º): "revogam-se as disposições em contrário" é vedada — pode ser resolvida diretamente com edição manual auditada.',
+      'Alerta (art. 4º): "Projeto de Lei nº 123, de 2026" fora de maiúsculas oferece correção automática em 1 clique com prévia em diff; alerta da sigla "SNBC" orienta explicitação prévia.',
+      'Camada 3 (Certificado Verbatim): registra 0 palavras externas pós-turnos e os 3 hashes SHA-256 (Inicial, Pós-Turnos e Final).',
+    ],
+    iconKey: 'file-check',
+    targetSelector: '[data-onboarding="report-audit-panel"]',
+    demoStage: 'report_audit',
+    dock: 'bottom-left',
+  },
+  {
+    id: 'step-3-export-and-pwa',
+    stepNumber: 7,
+    badge: 'Exportação & App Offline',
+    title: 'Saída Limpa em Word/PDF (Arial), Autosave e PWA Offline',
+    summary:
+      'Depois de revisar os apontamentos, exporte a minuta final pronta para comissão — tudo funciona inclusive sem internet após instalar o aplicativo.',
+    highlights: [
+      'Word (.docx) e "PDF / Imprimir Texto Final" saem formatados com fonte Arial e trazem apenas o texto normativo limpo (sem os quadros de auditoria).',
+      'Também é possível exportar .txt, copiar para a área de transferência ou salvar a Sessão .json completa (autosave offline ativo em IndexedDB).',
+      'Use "Novo Projeto" para limpar uma consolidação encerrada, "Clique para instalar como app" quando disponível e "Ajuda" para rever este guia.',
     ],
     iconKey: 'download',
-    targetSelector: '[data-onboarding="btn-new-project"]',
-  },
-  {
-    id: 'pwa-offline',
-    stepNumber: 7,
-    badge: 'Uso Offline',
-    title: 'Aplicativo Instalável (PWA) 100% Offline',
-    summary:
-      'Instale o Construtor de Texto Final no computador ou notebook para trabalhar em plenário e comissões mesmo sem conexão com a internet.',
-    highlights: [
-      'Quando o navegador permitir a instalação, o botão "Clique para instalar como app" aparece na barra superior.',
-      'O motor determinístico, a Trava Verbatim, a importação LexML/ETA e a exportação .docx/PDF funcionam integralmente no navegador sem servidor externo.',
-      'Para rever estas instruções a qualquer momento, clique em "Ajuda" no canto superior direito.',
-    ],
-    iconKey: 'wifi-off',
-    targetSelector: '[data-onboarding="topbar-actions"]',
+    targetSelector: '[data-onboarding="report-export-bar"]',
+    demoStage: 'report_export',
+    dock: 'bottom-right',
   },
 ];
 

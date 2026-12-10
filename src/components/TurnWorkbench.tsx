@@ -329,7 +329,7 @@ export const TurnWorkbench: React.FC<Props> = ({
             </button>
           </div>
         ) : (
-          <div className="card" style={{ marginBottom: '1.1rem' }}>
+          <div className="card" data-onboarding="turn-active-card" style={{ marginBottom: '1.1rem' }}>
             <div className="card-header">
               <h2>
                 Turno {nextTurnIndex + 1} de {amendments.length}: {activeAmendment.label}
@@ -590,7 +590,7 @@ export const TurnWorkbench: React.FC<Props> = ({
 
       {/* Coluna Direita: Pré-visualização Verbatim + Diff + Confirmação */}
       <div>
-        <div className="card">
+        <div className="card" data-onboarding="turn-preview-panel">
           <div className="card-header">
             <h3>
               <ShieldCheck size={18} /> Pré-visualização do Turno &amp; Trava Verbatim

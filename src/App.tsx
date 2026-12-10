@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Download,
   FileCheck2,
@@ -36,8 +36,14 @@ import { LlmSettingsModal } from './components/LlmSettingsModal';
 import { OnboardingModal } from './components/onboarding/OnboardingModal';
 import {
   markOnboardingCompleted,
+  OnboardingStep,
   shouldAutoOpenOnboarding,
 } from './components/onboarding/onboardingSteps';
+import {
+  buildOnboardingDemoData,
+  OnboardingDemoData,
+  OnboardingDemoStage,
+} from './components/onboarding/onboardingDemo';
 
 type AppStep = 'intake' | 'turns' | 'report';
 
@@ -80,13 +86,35 @@ export const App: React.FC = () => {
   const [apiKeyInMemory, setApiKeyInMemory] = useState<string>('');
   const [showLlmModal, setShowLlmModal] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => shouldAutoOpenOnboarding());
+  const [onboardingDemo, setOnboardingDemo] = useState<OnboardingDemoData | null>(null);
+  const [activeOnboardingStage, setActiveOnboardingStage] =
+    useState<OnboardingDemoStage>('intake');
 
-  const handleCloseOnboarding = (dontShowAgain: boolean) => {
+  useEffect(() => {
+    if (!showOnboarding || onboardingDemo) return;
+    let cancelled = false;
+    void buildOnboardingDemoData()
+      .then((demo) => {
+        if (!cancelled) {
+          setOnboardingDemo(demo);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [showOnboarding, onboardingDemo]);
+
+  const handleOnboardingStepChange = useCallback((nextStep: OnboardingStep) => {
+    setActiveOnboardingStage(nextStep.demoStage);
+  }, []);
+
+  const handleCloseOnboarding = useCallback((dontShowAgain: boolean) => {
     if (dontShowAgain) {
       markOnboardingCompleted();
     }
     setShowOnboarding(false);
-  };
+  }, []);
 
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -396,6 +424,25 @@ export const App: React.FC = () => {
     setStep('intake');
   };
 
+  const isTourDemoActive = showOnboarding && onboardingDemo !== null;
+  const demoStep: AppStep =
+    activeOnboardingStage === 'intake'
+      ? 'intake'
+      : activeOnboardingStage === 'turns_t1' || activeOnboardingStage === 'turns_t2'
+        ? 'turns'
+        : 'report';
+  const demoSession: ConsolidationSession | null = !onboardingDemo
+    ? null
+    : activeOnboardingStage === 'turns_t1' || activeOnboardingStage === 'intake'
+      ? onboardingDemo.turnsSessionT1
+      : activeOnboardingStage === 'turns_t2'
+        ? onboardingDemo.turnsSessionT2
+        : onboardingDemo.finalSession;
+
+  const displayStep = isTourDemoActive ? demoStep : step;
+  const displaySession = isTourDemoActive ? demoSession : session;
+  const noop = () => {};
+
   return (
     <div className="app-shell">
       <div className="app-header-sticky">
@@ -446,7 +493,10 @@ export const App: React.FC = () => {
             <button
               type="button"
               className="btn btn-ghost-light btn-sm"
-              onClick={() => setShowOnboarding(true)}
+              onClick={() => {
+                setActiveOnboardingStage('intake');
+                setShowOnboarding(true);
+              }}
               title="Rever tour guiado de primeiro uso"
               aria-label="Ajuda e rever tour"
             >
@@ -458,28 +508,36 @@ export const App: React.FC = () => {
         <nav className="stepper" aria-label="Etapas da Consolidação">
           <button
             type="button"
-            className={`step-btn ${step === 'intake' ? 'active' : ''}`}
+            className={`step-btn ${displayStep === 'intake' ? 'active' : ''}`}
             data-onboarding="step-intake"
-            onClick={() => setStep('intake')}
+            onClick={() => {
+              if (!isTourDemoActive) setStep('intake');
+            }}
           >
             <FileInput size={15} /> 1. Texto Inicial &amp; Emendas
           </button>
           <button
             type="button"
-            className={`step-btn ${step === 'turns' ? 'active' : ''}`}
+            className={`step-btn ${displayStep === 'turns' ? 'active' : ''}`}
             data-onboarding="step-turns"
-            disabled={!session}
-            onClick={() => setStep('turns')}
+            disabled={!displaySession}
+            onClick={() => {
+              if (!isTourDemoActive) setStep('turns');
+            }}
           >
             <Layers size={15} /> 2. Mesa de Turnos{' '}
-            {session ? `(${session.turns.length}/${session.amendments.length})` : ''}
+            {displaySession
+              ? `(${displaySession.turns.length}/${displaySession.amendments.length})`
+              : ''}
           </button>
           <button
             type="button"
-            className={`step-btn ${step === 'report' ? 'active' : ''}`}
+            className={`step-btn ${displayStep === 'report' ? 'active' : ''}`}
             data-onboarding="step-report"
-            disabled={!session}
-            onClick={() => setStep('report')}
+            disabled={!displaySession}
+            onClick={() => {
+              if (!isTourDemoActive) setStep('report');
+            }}
           >
             <FileCheck2 size={15} /> 3. Texto Final &amp; Qualidade
           </button>
@@ -489,7 +547,9 @@ export const App: React.FC = () => {
             className="btn btn-sm"
             data-onboarding="btn-new-project"
             style={{ marginLeft: 'auto' }}
-            onClick={handleNewProject}
+            onClick={() => {
+              if (!isTourDemoActive) handleNewProject();
+            }}
             title="Limpar proposição e emendas atuais para iniciar um novo projeto"
           >
             <FilePlus2 size={14} /> Novo Projeto
@@ -498,44 +558,122 @@ export const App: React.FC = () => {
       </div>
 
       <main className="main-content">
-        {step === 'intake' && (
-          <IntakeView
-            title={title}
-            initialText={initialText}
-            propositionMeta={propositionMeta}
-            amendments={amendments}
-            onChangeTitle={setTitle}
-            onChangeInitialText={handleChangeInitialText}
-            onImportStructuredInitial={handleImportStructuredInitial}
-            onChangeAmendments={setAmendments}
-            onImportSessionJson={handleImportSessionJson}
-            onStartConsolidation={handleStartConsolidation}
-          />
-        )}
+        {isTourDemoActive && onboardingDemo ? (
+          <>
+            <div className="onboarding-demo-banner">
+              <span>
+                <strong>Demonstração interativa do guia:</strong> exibindo simulação com o{' '}
+                <em>PL fictício nº 123, de 2026</em> (seu projeto real permanece intacto).
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => handleCloseOnboarding(false)}
+              >
+                Sair da demonstração
+              </button>
+            </div>
 
-        {step === 'turns' && session && (
-          <TurnWorkbench
-            currentAst={session.currentAst}
-            amendments={session.amendments}
-            turns={session.turns}
-            llmConfig={llmConfig}
-            apiKey={apiKeyInMemory}
-            onCommitTurn={handleCommitTurn}
-            onRollbackToTurn={handleRollbackToTurn}
-            onFinishToReport={() => setStep('report')}
-          />
-        )}
+            <div className="onboarding-demo-stage" aria-hidden="true">
+              {activeOnboardingStage === 'intake' && (
+                <IntakeView
+                  key="demo-intake"
+                  title={onboardingDemo.title}
+                  initialText={onboardingDemo.initialText}
+                  amendments={onboardingDemo.amendments}
+                  onChangeTitle={noop}
+                  onChangeInitialText={noop}
+                  onImportStructuredInitial={noop}
+                  onChangeAmendments={noop}
+                  onImportSessionJson={noop}
+                  onStartConsolidation={noop}
+                />
+              )}
 
-        {step === 'report' && session && (
-          <QualityReportView
-            session={session}
-            report={report}
-            onApplyFinalRevision={handleApplyFinalRevision}
-            onUndoLastFinalRevision={handleUndoLastFinalRevision}
-            onRevertAllFinalRevisions={handleRevertAllFinalRevisions}
-            onDismissAlert={handleDismissAlert}
-            onRestoreDismissedAlert={handleRestoreDismissedAlert}
-          />
+              {(activeOnboardingStage === 'turns_t1' ||
+                activeOnboardingStage === 'turns_t2') && (
+                <TurnWorkbench
+                  key={`demo-${activeOnboardingStage}`}
+                  currentAst={
+                    activeOnboardingStage === 'turns_t1'
+                      ? onboardingDemo.turnsSessionT1.currentAst
+                      : onboardingDemo.turnsSessionT2.currentAst
+                  }
+                  amendments={onboardingDemo.amendments}
+                  turns={
+                    activeOnboardingStage === 'turns_t1'
+                      ? onboardingDemo.turnsSessionT1.turns
+                      : onboardingDemo.turnsSessionT2.turns
+                  }
+                  llmConfig={DEFAULT_LLM_CONFIG}
+                  apiKey=""
+                  onCommitTurn={noop}
+                  onRollbackToTurn={noop}
+                  onFinishToReport={noop}
+                />
+              )}
+
+              {(activeOnboardingStage === 'report_text' ||
+                activeOnboardingStage === 'report_audit' ||
+                activeOnboardingStage === 'report_export') && (
+                <QualityReportView
+                  key={`demo-${activeOnboardingStage}`}
+                  session={onboardingDemo.finalSession}
+                  report={onboardingDemo.finalReport}
+                  initialSeverityFilter={
+                    activeOnboardingStage === 'report_audit' ? 'issues' : 'all'
+                  }
+                  onApplyFinalRevision={noop}
+                  onUndoLastFinalRevision={noop}
+                  onRevertAllFinalRevisions={noop}
+                  onDismissAlert={noop}
+                  onRestoreDismissedAlert={noop}
+                />
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            {step === 'intake' && (
+              <IntakeView
+                title={title}
+                initialText={initialText}
+                propositionMeta={propositionMeta}
+                amendments={amendments}
+                onChangeTitle={setTitle}
+                onChangeInitialText={handleChangeInitialText}
+                onImportStructuredInitial={handleImportStructuredInitial}
+                onChangeAmendments={setAmendments}
+                onImportSessionJson={handleImportSessionJson}
+                onStartConsolidation={handleStartConsolidation}
+              />
+            )}
+
+            {step === 'turns' && session && (
+              <TurnWorkbench
+                currentAst={session.currentAst}
+                amendments={session.amendments}
+                turns={session.turns}
+                llmConfig={llmConfig}
+                apiKey={apiKeyInMemory}
+                onCommitTurn={handleCommitTurn}
+                onRollbackToTurn={handleRollbackToTurn}
+                onFinishToReport={() => setStep('report')}
+              />
+            )}
+
+            {step === 'report' && session && (
+              <QualityReportView
+                session={session}
+                report={report}
+                onApplyFinalRevision={handleApplyFinalRevision}
+                onUndoLastFinalRevision={handleUndoLastFinalRevision}
+                onRevertAllFinalRevisions={handleRevertAllFinalRevisions}
+                onDismissAlert={handleDismissAlert}
+                onRestoreDismissedAlert={handleRestoreDismissedAlert}
+              />
+            )}
+          </>
         )}
       </main>
 
@@ -555,6 +693,7 @@ export const App: React.FC = () => {
       <OnboardingModal
         isOpen={showOnboarding}
         onClose={handleCloseOnboarding}
+        onStepChange={handleOnboardingStepChange}
         onOpenLlmSettings={() => {
           setShowOnboarding(false);
           setShowLlmModal(true);
