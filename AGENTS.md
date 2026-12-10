@@ -77,13 +77,13 @@ Este arquivo fornece contexto contínuo para agentes (incluindo instâncias loca
 - **Auditor & Correções Assistidas (`src/core/auditor/`):**
   - `lc95Auditor.ts`, `structuralRules.ts`, `draftingRules.ts`, `finalReviewEngine.ts`.
 - **Entrada, Saída e Cofre (`src/io/`):**
-  - `lexmlImport.ts`, `etaAmendmentImport.ts`, `pdfEmbeddedXml.ts`, `xmlDom.ts`, `docxImport.ts`, `docxExport.ts`, `keyVault.ts`, `storage.ts`.
+  - `lexmlImport.ts`, `etaAmendmentImport.ts`, `pdfEmbeddedXml.ts`, `xmlDom.ts`, `docxImport.ts`, `docxNumbering.ts`, `docxExport.ts`, `keyVault.ts`, `storage.ts`.
 - **Interface React (`src/` e `src/components/`):**
-  - `App.tsx`, `IntakeView.tsx`, `TurnWorkbench.tsx`, `QualityReportView.tsx`, `LlmSettingsModal.tsx`, `styles/app.css`.
+  - `App.tsx`, `version.ts`, `IntakeView.tsx`, `TurnWorkbench.tsx`, `QualityReportView.tsx`, `LlmSettingsModal.tsx`, `onboarding/` (`OnboardingModal.tsx`, `onboardingSteps.ts`, `onboardingDemo.ts`), `styles/app.css`.
 - **Testes (`tests/`):**
-  - `parser.test.ts`, `verbatimLock.test.ts`, `turnEngine.test.ts`, `lc95Auditor.test.ts`, `finalReviewEngine.test.ts`, `docxImport.test.ts`, `lexmlImport.test.ts`.
+  - `parser.test.ts`, `verbatimLock.test.ts`, `turnEngine.test.ts`, `lc95Auditor.test.ts`, `finalReviewEngine.test.ts`, `docxImport.test.ts`, `lexmlImport.test.ts`, `onboarding.test.ts`.
 - **Documentação:**
-  - `README.md`, `docs/ROADMAP.md` (roadmap geral), `docs/ROADMAP-NORMA-VIGENTE.md`.
+  - `README.md`, `docs/ROADMAP.md` (roadmap geral e política `a.b.c`), `docs/ROADMAP-NORMA-VIGENTE.md`.
 
 ---
 
@@ -91,21 +91,23 @@ Este arquivo fornece contexto contínuo para agentes (incluindo instâncias loca
 
 ```bash
 npm ci
-npm test          # Vitest (7 suítes, 47 testes)
+npm test          # Vitest (8 suítes, 60 testes)
 npm run build     # tsc -b && vite build + geração do Service Worker PWA
 npm run dev       # Servidor local de desenvolvimento
 ```
 
 - **Antes de qualquer commit em `main`:** executar `npm test && npm run build` e confirmar **0 falhas**.
-- **Versionamento de build:** incrementar `APP_VERSION` (`0.1.{build}`) em `src/version.ts` a cada novo push em `main` (exibido discretamente ao lado do título na barra superior).
+- **Versionamento de build (`a.b.c` — SemVer):**
+  - **`a` (`MAJOR`) e `b` (`MINOR`):** seguem as etapas de [`docs/ROADMAP.md`](docs/ROADMAP.md) (`0.1 → 0.2 → 1.0 → 2.0`) e só mudam mediante instrução explícita do usuário (zerando `c` para `0` quando `a` ou `b` sobe).
+  - **`c` (`PATCH`/build):** incrementar `APP_VERSION` em `src/version.ts` (exibido discretamente ao lado do título na barra superior) a cada novo push em `main` que altere o aplicativo publicado; commits exclusivos de documentação interna não incrementam `c`.
 - **Deploy:** o push em `main` dispara `.github/workflows/deploy-pages.yml` (`build-and-test` + `deploy` no GitHub Pages).
 - **Higiene do repositório:** nunca commitar arquivos reais de proposições/emendas de teste (`.zip`, `.pdf`, `.docx`, `.json` de sessão) no Git.
 
 ---
 
-## 6. Estado Atual & Próximos Passos (v2)
+## 6. Estado Atual & Próximos Passos
 
-- A **v1** está funcional, testada e implantada no GitHub Pages, pronta para rodada de testes com humanos.
-- A visão consolidada das etapas está em [`docs/ROADMAP.md`](docs/ROADMAP.md): **v1.1** (testes humanos e estabilização) → **v1.2** (assistente de primeiro uso, manual do usuário com Starlight e guias de API Key por provedor, incluindo novo provedor dedicado Anthropic) → **v2**.
-- O plano da **v2 — Verificação contra Norma Vigente (`normas.leg.br` / Dados Abertos do Senado Federal)** está documentado em [`docs/ROADMAP-NORMA-VIGENTE.md`](docs/ROADMAP-NORMA-VIGENTE.md).
-- **Regra de retomada:** iniciar a Fase 0 da v2 somente após o feedback dos testes humanos da v1, mantendo o novo módulo (`src/normas/`) totalmente desacoplado e somente-leitura no Passo 3.
+- A etapa **`0.1` (piloto)** está funcional e implantada no GitHub Pages (atualmente em `v0.1.1`, já incluindo o assistente interativo de primeiro uso e resolução de listas automáticas `.docx`), em rodada de testes com humanos.
+- A visão consolidada das etapas e regras de versionamento está em [`docs/ROADMAP.md`](docs/ROADMAP.md): **`0.1`** (piloto, testes humanos e estabilização) → **`0.2`** (manual do usuário offline com Starlight, guias de API Key por provedor e novo provedor dedicado Anthropic) → **`1.0`** (lançamento oficial estável) → **`2.0`** (Verificação contra Norma Vigente).
+- O plano da **`2.0` — Verificação contra Norma Vigente (`normas.leg.br` / Dados Abertos do Senado Federal)** está documentado em [`docs/ROADMAP-NORMA-VIGENTE.md`](docs/ROADMAP-NORMA-VIGENTE.md).
+- **Regra de retomada:** iniciar a Fase 0 da `2.0` somente após a estabilização dos testes humanos da `0.1` (e preferencialmente após a `0.2` / `1.0`), mantendo o novo módulo (`src/normas/`) totalmente desacoplado e somente-leitura no Passo 3.

@@ -1,7 +1,7 @@
-# Roadmap v2 — Verificação contra Norma Vigente (`normas.leg.br` / Senado Federal)
+# Roadmap 2.0 — Verificação contra Norma Vigente (`normas.leg.br` / Senado Federal)
 
-> **Status:** Planejado para a **v2**  
-> **Gatilho de início:** Iniciar apenas **após** uma rodada real de testes com humanos sobre o Construtor de Texto Final (v1) e, preferencialmente, após a v1.2 (Onboarding & Documentação) — ver [`ROADMAP.md`](ROADMAP.md).
+> **Status:** Planejado para a **2.0**  
+> **Gatilho de início:** Iniciar apenas **após** a rodada real de testes com humanos sobre o Construtor de Texto Final (**0.1**) e, preferencialmente, após a **0.2** (Manual & Guias) e o lançamento **1.0** — ver [`ROADMAP.md`](ROADMAP.md).
 
 ---
 
@@ -17,9 +17,9 @@ Enquanto proposições que criam normas autônomas novas raramente dependem do e
 
 ---
 
-## 2. Princípios Invioláveis (Blindagem do Core v1)
+## 2. Princípios Invioláveis (Blindagem do Core 0.x / 1.0)
 
-Para que essa evolução nunca comprometa a confiabilidade e a previsibilidade do Construtor de Texto Final já validado na v1:
+Para que essa evolução nunca comprometa a confiabilidade e a previsibilidade do Construtor de Texto Final já validado na `0.1` / `1.0`:
 
 1. **Isolamento físico e lógico:** toda a lógica de consulta, mapeamento de vigência e simulação viverá em módulo isolado (`src/normas/`), **sem alterar** `TurnWorkbench`, `turnEngine`, `verbatimLock`, `lc95Auditor` nem os exportadores Word (`.docx`) e PDF.
 2. **Operação 100% somente-leitura e sob demanda:** o recurso aparecerá como painel/aba opcional no **Passo 3 (`QualityReportView.tsx`)**, executado apenas mediante clique explícito do usuário (ex.: *"Conferir normas vigentes"*).
@@ -97,8 +97,8 @@ Para que essa evolução nunca comprometa a confiabilidade e a previsibilidade d
 
 ---
 
-## 6. Checklist de Retomada (Pós-Testes Humanos da v1)
+## 6. Checklist de Retomada (Pós-Testes Humanos da 0.1)
 
-1. Consolidar o feedback da rodada de testes com humanos e estabilizar ajustes prioritários do fluxo v1 (importação, turnos, motor determinístico, exportação `.docx`/`.pdf`).
+1. Consolidar o feedback da rodada de testes com humanos e estabilizar ajustes prioritários do fluxo `0.1` (importação, turnos, motor determinístico, exportação `.docx`/`.pdf`).
 2. Abrir a **Fase 0** (validação de CORS e payloads reais de `normas.leg.br` e Senado Federal) antes de iniciar a implementação de UI.
 3. Manter a arquitetura isolada (`src/normas/`) e somente-leitura para preservar integralmente a estabilidade do Construtor de Texto Final.

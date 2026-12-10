@@ -4,47 +4,59 @@
 
 | Etapa | Escopo | Status | Documento |
 |---|---|---|---|
-| **v1** | Construtor de Texto Final (consolidação em turnos, Trava Verbatim, Auditor LC nº 95/1998, importação/exportação offline) | ✅ Implantada no GitHub Pages | `README.md` |
-| **v1.1** | Testes com humanos + estabilização dos ajustes prioritários | ⏳ Em andamento | — |
-| **v1.2** | **Onboarding & Documentação:** assistente de primeiro uso, manual do usuário e guias de API Key | 📋 Planejada | Este documento (seção 2) |
-| **v2** | Verificação contra Norma Vigente (`normas.leg.br` / Senado Federal) | 📋 Planejada | [`ROADMAP-NORMA-VIGENTE.md`](ROADMAP-NORMA-VIGENTE.md) |
+| **0.1** | **Piloto & Estabilização:** núcleo completo (consolidação em turnos, Trava Verbatim, Auditor LC nº 95/1998, importação/exportação offline incl. LexML/ETA e listas `.docx`), assistente interativo de primeiro uso + testes com humanos | ⏳ Em andamento (`v0.1.1`) | `README.md` + seção 1 |
+| **0.2** | **Manual do Usuário & Guias de API Key:** manual offline com Starlight, guias por provedor e novo provedor dedicado Anthropic (Claude) | 📋 Planejada | Este documento (seção 2) |
+| **1.0** | **Lançamento Oficial Estável:** consolidação final pós-piloto pronta para uso amplo nas comissões | 📋 Planejada | Este documento (seção 3) |
+| **2.0** | **Verificação contra Norma Vigente** (`normas.leg.br` / Dados Abertos do Senado Federal) | 📋 Planejada | [`ROADMAP-NORMA-VIGENTE.md`](ROADMAP-NORMA-VIGENTE.md) |
 
-**Ordem de execução:** v1.1 → v1.2 → v2. A v1.2 pode começar em paralelo à coleta de feedback da v1.1, mas o conteúdo do manual só deve ser finalizado após estabilizar os ajustes de fluxo decorrentes dos testes humanos (para evitar retrabalho de capturas de tela e textos).
-
----
-
-## 1. v1.1 — Testes com Humanos e Estabilização
-
-- Consolidar o feedback da rodada de testes da v1 (importação, turnos, interpretador determinístico, exportação `.docx`/`.pdf`).
-- Corrigir ajustes prioritários sem violar as invariantes do `AGENTS.md`.
-- Higiene técnica oportunista: revisar `npm audit`, avaliar code-splitting do bundle principal (~900 kB).
+**Ordem de execução:** `0.1 → 0.2 → 1.0 → 2.0`. A etapa **0.2** pode avançar em paralelo à coleta de feedback da **0.1**, mas os textos e capturas finais do manual devem ser fechados após estabilizar os fluxos testados com humanos (para evitar retrabalho).
 
 ---
 
-## 2. v1.2 — Onboarding & Documentação do Usuário
+## Política de Versionamento (`a.b.c` — SemVer)
+
+O número de versão exibido discretamente ao lado do título na barra superior (`src/version.ts`, `APP_VERSION`) segue o padrão **`a.b.c`**:
+
+- **`a` (`MAJOR` — Geração / Marco):**
+  - `0.x.y` identifica a fase **piloto** com testes humanos e maturação dos fluxos.
+  - **`1.0.0`** marca a primeira versão oficial estável para adoção ampla nas comissões.
+  - **`2.0.0`** marca grandes saltos de arquitetura/produto (ex.: módulo de Verificação contra Norma Vigente).
+  - *Quem decide:* alteração explícita do responsável pelo projeto.
+- **`b` (`MINOR` — Etapa do Roadmap):**
+  - Muda ao iniciar/concluir uma etapa do roadmap (`0.1`, `0.2`, `1.0`, `2.0`), sem quebrar compatibilidade dentro da geração atual.
+  - Sempre que **`a` ou `b` sobe, `c` retorna para `0`** (ex.: `0.1.8` → `0.2.0`).
+  - *Quem decide:* alteração explícita do responsável pelo projeto.
+- **`c` (`PATCH` / Build — Ajustes contínuos):**
+  - Incrementado a cada novo push publicado em `main` que altere o aplicativo (`src/`, build PWA) com correções, depuração ou incrementos dentro da mesma etapa `a.b` (ex.: `0.1.1` → `0.1.2`).
+  - Commits exclusivos de documentação interna (ex.: `docs/`, `README.md`, `AGENTS.md`) **não** incrementam `c`.
+
+---
+
+## 1. 0.1 — Piloto, Assistente de Primeiro Uso e Estabilização
+
+- **Já entregue na `0.1`:**
+  - Núcleo completo do Construtor de Texto Final (turnos imutáveis, Trava Verbatim com hashes `SHA-256`, Auditor LC nº 95/1998 em 3 camadas, interpretador determinístico offline, conector LLM BYOK e importação/exportação `.docx`/`.pdf`/LexML/ETA).
+  - **Assistente Interativo de Primeiro Uso** (`src/components/onboarding/`): exibido automaticamente na primeira abertura (flag `onboarding.v1.concluido` em `localStorage`), reabrível pelo botão **Ajuda**, com demonstração ao vivo dos 3 passos com dados fictícios e cobertura de testes (`tests/onboarding.test.ts`).
+  - Ajustes prioritários da rodada inicial de testes: resolução de listas automáticas do Word (`word/numbering.xml` em `src/io/docxNumbering.ts`), normalização e auditoria de epígrafe sem número e badge discreto de versão na barra superior (`v0.1.1`).
+- **Em aberto na `0.1`:**
+  - Consolidar o restante do feedback da rodada de testes humanos (importação, turnos, interpretador determinístico, exportação `.docx`/`.pdf`).
+  - Corrigir ajustes prioritários sem violar as invariantes do `AGENTS.md`.
+  - Higiene técnica oportunista: revisar `npm audit`, avaliar code-splitting do bundle principal (~930 kB).
+
+---
+
+## 2. 0.2 — Manual do Usuário & Guias de API Key
 
 ### 2.1. Princípios
 
-1. **Offline-first preservado:** o assistente e o manual devem funcionar sem rede após a instalação da PWA (o manual entra no precache do Service Worker ou é empacotado junto ao build).
-2. **Sem impacto no core:** nenhuma alteração em `turnEngine`, `verbatimLock`, `lc95Auditor`, interpretadores ou exportadores.
+1. **Offline-first preservado:** o manual deve funcionar sem rede após a instalação da PWA (entra no precache do Service Worker ou é empacotado junto ao build).
+2. **Sem impacto no core:** nenhuma alteração em `turnEngine`, `verbatimLock`, `lc95Auditor`, interpretadores determinísticos ou exportadores.
 3. **Idioma:** `pt-BR` em todo o conteúdo.
 4. **Segurança BYOK coerente com o `AGENTS.md` (seção 2.4):** os guias de API Key reforçam que a chave fica apenas no navegador do usuário (RAM ou cofre cifrado por PIN), nunca em arquivos de sessão.
 
-### 2.2. Fase A — Assistente de Primeiro Uso (in-app)
+### 2.2. Fase A — Manual do Usuário com Gerador de Documentação
 
-- **Gatilho:** exibido automaticamente na primeira abertura (flag não sensível em `localStorage`, ex.: `onboarding.v1.concluido`), com opção *"Não mostrar novamente"* e botão **"Rever tour"** / **"Ajuda"** no cabeçalho.
-- **Roteiro sugerido (5–7 passos curtos):**
-  1. O que é o Construtor de Texto Final e o princípio da **fidelidade literal** (0 palavras externas).
-  2. **Passo 1 — Entrada:** texto inicial (colado, `.txt`, `.docx`, LexML) e emendas (colado, `.txt`, ETA `.pdf`/`.xml`).
-  3. **Passo 2 — Turnos:** uma emenda por vez, prévia em diff, aprovação, rollback; o que significa o alerta de **modo manual**.
-  4. **Mapeador Manual Assistido** e o **conector LLM opcional (BYOK)** — com link para o guia de API Key.
-  5. **Passo 3 — Relatório:** auditoria LC nº 95/1998, filtro *"Alertas & Erros"*, correções assistidas e certificado de integridade.
-  6. **Exportação** (`.docx`, PDF, `.txt`, sessão `.json`) e salvamento automático.
-  7. Instalação como aplicativo (PWA) e uso offline.
-- **Implementação:** componente próprio leve (`src/components/onboarding/`) com destaque de elementos da interface, sem dependências pesadas; acessível via teclado (`Esc`, setas) e com `aria-*` adequados.
-- **Testes:** renderização condicional da flag e navegação entre passos.
-
-### 2.3. Fase B — Manual do Usuário com Gerador de Documentação
+*(Nota: o assistente de primeiro uso in-app já foi entregue na etapa `0.1`.)*
 
 - **Gerador escolhido: [Starlight (Astro)](https://starlight.astro.build/)** — a validar em prova de conceito no início da fase.
   - **Motivos:** interface nativa em `pt-BR`, busca estática offline (Pagefind), Markdown/MDX, build leve (Astro usa Vite) e possibilidade de reutilizar componentes React do app via `@astrojs/react` quando necessário.
@@ -58,7 +70,7 @@
   4. Importando emendas (texto, `.txt`, ETA `.pdf`/`.xml`).
   5. Processando turnos: diff, aprovação, emenda prejudicada, rollback.
   6. Modo manual e Mapeador Manual Assistido.
-  7. Conector LLM (BYOK) — ver seção 2.4.
+  7. Conector LLM (BYOK) — ver seção 2.3.
   8. Relatório de qualidade e correções assistidas.
   9. Exportação e sessões.
   10. Perguntas frequentes e solução de problemas.
@@ -66,7 +78,7 @@
 - **Capturas de tela:** geradas de forma reprodutível (ex.: script Playwright) a partir de textos fictícios — **nunca** usar proposições/emendas reais versionadas (regra de higiene do `AGENTS.md`).
 - **Integração com o app:** links contextuais (ícone **?**) em cada passo apontando para a seção correspondente do manual.
 
-### 2.4. Fase C — Guias de Obtenção e Configuração de API Key
+### 2.3. Fase B — Guias de Obtenção e Configuração de API Key
 
 Uma página por provedor no manual (e atalho **"Como obter minha chave?"** dentro do `LlmSettingsModal`), cobrindo: criação de conta, geração da chave, limites/custos do plano gratuito, valores exatos a preencher no app (Provedor, URL Base, Modelo) e teste de conexão.
 
@@ -88,15 +100,23 @@ Uma página por provedor no manual (e atalho **"Como obter minha chave?"** dentr
 - **Conteúdo transversal:** boas práticas (chave dedicada para o app, limite de gastos no painel do provedor, revogação em caso de vazamento), funcionamento do cofre cifrado por PIN e o que acontece com os dados enviados ao provedor.
 - **Validação:** cada guia testado ponta a ponta antes da publicação, com data de verificação no rodapé (as interfaces dos provedores mudam com frequência).
 
-### 2.5. Critérios de Saída da v1.2
+### 2.4. Critérios de Saída da `0.2`
 
-- Assistente exibido no primeiro uso, reabrível pelo cabeçalho e coberto por testes.
 - Manual publicado com Starlight no GitHub Pages, disponível offline e com busca.
 - Guias de API Key validados para Gemini, OpenAI, Anthropic (Claude), OpenRouter, Groq e Ollama; provedor `anthropic` implementado e testado.
 - `npm test && npm run build` com 0 falhas; nenhuma invariante do `AGENTS.md` alterada.
 
 ---
 
-## 3. v2 — Verificação contra Norma Vigente
+## 3. 1.0 — Lançamento Oficial Estável
 
-Ver [`ROADMAP-NORMA-VIGENTE.md`](ROADMAP-NORMA-VIGENTE.md). Início condicionado à conclusão da v1.1 e, preferencialmente, da v1.2.
+Marco de promoção da fase piloto (`0.x`) para **`1.0.0`**, mediante confirmação do responsável pelo projeto quando:
+- A rodada de testes humanos da `0.1` estiver estabilizada e sem pendências críticas.
+- O manual offline e os guias de API Key da `0.2` estiverem publicados e validados.
+- A suíte completa (`npm test && npm run build`) passar com 0 falhas e todas as invariantes do `AGENTS.md` preservadas.
+
+---
+
+## 4. 2.0 — Verificação contra Norma Vigente
+
+Ver [`ROADMAP-NORMA-VIGENTE.md`](ROADMAP-NORMA-VIGENTE.md). Início condicionado à estabilização da `0.1` e, preferencialmente, após a `0.2` / `1.0`.

@@ -40,7 +40,12 @@ O workflow em `.github/workflows/deploy-pages.yml` executa os testes (`npm test`
 
 > Caso ainda não esteja ativado no repositório, habilite em **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 
-## Roadmap Futuro (v2)
+## Roadmap (`0.1 → 0.2 → 1.0 → 2.0`)
 
-Após a rodada de validação com usuários da v1, está prevista a implementação isolada e somente-leitura da **Verificação contra Norma Vigente** (`normas.leg.br` e Dados Abertos do Senado Federal), detalhada em [docs/ROADMAP-NORMA-VIGENTE.md](docs/ROADMAP-NORMA-VIGENTE.md).
+- **`0.1` (piloto em andamento no GitHub Pages):** núcleo completo de consolidação, assistente interativo de primeiro uso, importação/exportação offline e estabilização a partir dos testes humanos.
+- **`0.2`:** manual do usuário offline (Starlight), guias de obtenção de API Key por provedor e provedor dedicado Anthropic (Claude).
+- **`1.0`:** lançamento oficial estável para adoção ampla nas comissões.
+- **`2.0`:** implementação isolada e somente-leitura da **Verificação contra Norma Vigente** (`normas.leg.br` e Dados Abertos do Senado Federal), detalhada em [docs/ROADMAP-NORMA-VIGENTE.md](docs/ROADMAP-NORMA-VIGENTE.md).
+
+Consulte o planejamento completo e as regras de versionamento (`a.b.c`) em [docs/ROADMAP.md](docs/ROADMAP.md).
 
