@@ -1,9 +1,10 @@
 import { LegislativeNode, NodeType } from './types';
 import { isValidRoman, letterToIndex, romanToInt } from './roman';
-import { isOmissionLine, splitInlineDevices } from './legislativeFormatting';
-
-const EPIGRAFE_REGEX =
-  /^(PROJETO DE LEI(?:\s+COMPLEMENTAR)?|PROPOSTA DE EMENDA [ÀA] CONSTITUI[ÇC][ÃA]O|MEDIDA PROVIS[ÓO]RIA|DECRETO(?:\s+LEGISLATIVO)?|RESOLU[ÇC][ÃA]O|LEI(?:\s+COMPLEMENTAR|\s+ORDIN[ÁA]RIA|\s+DELEGADA)?|EMENDA CONSTITUCIONAL)\s*(?:N[º°o\.]?\s*[\d\.\/-]+.*)?$/i;
+import {
+  EPIGRAFE_LINE_REGEX,
+  isOmissionLine,
+  splitInlineDevices,
+} from './legislativeFormatting';
 
 const PREAMBULO_REGEX =
   /^(O\s+CONGRESSO\s+NACIONAL\s+decreta:|O\s+PRESIDENTE\s+DA\s+REP[ÚU]BLICA\b.*|A\s+ASSEMBLEIA\s+LEGISLATIVA\b.*|A\s+C[ÂA]MARA\s+(?:MUNICIPAL|DOS\s+DEPUTADOS)\b.*|O\s+SENADO\s+FEDERAL\b.*|O\s+GOVERNADOR\b.*|O\s+PREFEITO\b.*)/i;
@@ -206,7 +207,7 @@ function classifyLine(
 
   // 8. Parte Preliminar (antes do 1º artigo e fora de bloco alterador)
   if (!hasSeenArticle && !inAmendmentBlock) {
-    if (!hasEpigrafe && EPIGRAFE_REGEX.test(cleanLine)) {
+    if (!hasEpigrafe && EPIGRAFE_LINE_REGEX.test(cleanLine)) {
       return {
         type: 'epigrafe',
         label: 'Epígrafe',

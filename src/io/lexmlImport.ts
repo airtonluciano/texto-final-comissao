@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import { LegislativeNode, NodeType, PropositionMetadata, StructuredAmendmentData } from '../core/ast/types';
 import { indexToLetter, intToRoman } from '../core/ast/roman';
+import { normalizeImportedEpigrafe } from '../core/ast/legislativeFormatting';
 import { serializeAst } from '../core/ast/serializer';
 import {
   XmlElement,
@@ -460,13 +461,15 @@ export function parseLexmlBillXml(
 
   const nodes: LegislativeNode[] = [];
   const parteInicial = findChild(norma, 'ParteInicial');
+  let rawEpigrafeText = '';
   let epigrafeText = '';
   let ementaText = propEmenta ?? '';
 
   if (parteInicial) {
     const epigEl = findChild(parteInicial, 'Epigrafe');
     if (epigEl) {
-      epigrafeText = getTextContent(epigEl).replace(/\s+/g, ' ').trim();
+      rawEpigrafeText = getTextContent(epigEl).replace(/\s+/g, ' ').trim();
+      epigrafeText = rawEpigrafeText ? normalizeImportedEpigrafe(rawEpigrafeText) : '';
       if (epigrafeText) {
         nodes.push({
           id: nextLexmlNodeId('epigrafe'),
@@ -537,8 +540,14 @@ export function parseLexmlBillXml(
     walkArticulacao(articulacao, nodes);
   }
 
+  const hasMissingEpigrafeParts =
+    epigrafeText.length > 0 &&
+    (!/(?:N[º°o\.]?\s*\d+|\b\d+(?:\.\d+)*\s*\/\s*\d{4})/i.test(epigrafeText) ||
+      !/\b(?:19|20)\d{2}\b/.test(epigrafeText));
   const hasPlaceholderEpigrafe =
-    /LEXML_EPIGRAFE/i.test(epigrafeText) || /LEXML_URN_ID/i.test(urn ?? '');
+    /LEXML_EPIGRAFE/i.test(rawEpigrafeText) ||
+    /LEXML_URN_ID/i.test(urn ?? '') ||
+    hasMissingEpigrafeParts;
   const urnInfo = parseUrnInfo(urn);
 
   let numero = urnInfo.numero;

@@ -80,13 +80,25 @@ describe('Importação Estruturada LexML e ETA (100% Offline)', () => {
     expect(lexmlIdToNormalizedKey('art1_par2_inc1_ali2')).toBe('art.1.par.2.inc.I.ali.b');
   });
 
-  it('parseia texto.xml LexML preservando lexmlId, URNs externas e placeholders', () => {
+  it('parseia texto.xml LexML preservando lexmlId, URNs externas e placeholders', async () => {
     const draft = parseLexmlBillXml(SAMPLE_DRAFT_BILL_XML, SAMPLE_PROPOSICAO_XML, 'lexml_zip');
 
     expect(draft.meta.hasPlaceholderEpigrafe).toBe(true);
     expect(draft.meta.sourceSha1).toBe('abc123sha1');
     expect(draft.meta.declaredDeviceCount).toBe(8);
     expect(draft.suggestedTitle).toContain('Minuta');
+    const draftEpig = draft.nodes.find((n) => n.type === 'epigrafe');
+    expect(draftEpig?.text).toBe('PROJETO DE LEI Nº, DE');
+    expect(draftEpig?.text).not.toContain('LEXML_EPIGRAFE');
+
+    const draftReport = await generateQualityReport({
+      initialText: draft.serializedText,
+      finalAst: draft.nodes,
+      turns: [],
+    });
+    const epigError = draftReport.findings.find((f) => f.ruleId === 'LC95-ART4-EPIGRAFE');
+    expect(epigError?.severity).toBe('error');
+    expect(draftReport.findings.find((f) => f.ruleId === 'LC95-ART5-EMENTA')?.severity).toBe('ok');
 
     const numbered = parseLexmlBillXml(SAMPLE_NUMBERED_BILL_XML, SAMPLE_PROPOSICAO_XML, 'lexml_zip');
     expect(numbered.meta.sigla).toBe('PL');

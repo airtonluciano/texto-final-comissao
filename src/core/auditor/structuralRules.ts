@@ -34,6 +34,11 @@ export function runStructuralAudit(ast: LegislativeNode[]): AuditFinding[] {
     });
   } else {
     const isUpper = epigrafe.text === epigrafe.text.toUpperCase();
+    const hasPlaceholder = /LEXML_EPIGRAFE/i.test(epigrafe.text);
+    const hasNumber = /(?:N[º°o\.]?\s*\d+|\b\d+(?:\.\d+)*\s*\/\s*\d{4})/i.test(epigrafe.text);
+    const hasYear = /\b(?:19|20)\d{2}\b/.test(epigrafe.text);
+    const isIncomplete = hasPlaceholder || !hasNumber || !hasYear;
+
     if (!isUpper) {
       findings.push({
         ruleId: 'LC95-ART4-EPIGRAFE-CAIXA',
@@ -44,7 +49,29 @@ export function runStructuralAudit(ast: LegislativeNode[]): AuditFinding[] {
         nodeLabel: 'Epígrafe',
         message: 'A epígrafe deve ser grafada integralmente em caracteres maiúsculos.',
       });
-    } else {
+    }
+
+    if (isIncomplete) {
+      const missingParts =
+        !hasNumber && !hasYear
+          ? 'número e ano'
+          : !hasNumber
+            ? 'número'
+            : !hasYear
+              ? 'ano'
+              : 'identificação oficial';
+      findings.push({
+        ruleId: 'LC95-ART4-EPIGRAFE',
+        layer: 'structural_lc95',
+        severity: 'error',
+        lc95Reference: 'LC 95/1998, art. 3º, I e art. 4º',
+        nodeId: epigrafe.id,
+        nodeLabel: 'Epígrafe',
+        message: `Epígrafe incompleta: falta preencher ${missingParts} da proposição ("${epigrafe.text}").`,
+        recommendation:
+          'Preencha a identificação oficial completa na epígrafe (ex.: "PROJETO DE LEI Nº 123, DE 2026").',
+      });
+    } else if (isUpper) {
       findings.push({
         ruleId: 'LC95-ART4-EPIGRAFE',
         layer: 'structural_lc95',

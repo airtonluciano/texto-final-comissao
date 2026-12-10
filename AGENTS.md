@@ -97,6 +97,7 @@ npm run dev       # Servidor local de desenvolvimento
 ```
 
 - **Antes de qualquer commit em `main`:** executar `npm test && npm run build` e confirmar **0 falhas**.
+- **Versionamento de build:** incrementar `APP_VERSION` (`0.1.{build}`) em `src/version.ts` a cada novo push em `main` (exibido discretamente ao lado do título na barra superior).
 - **Deploy:** o push em `main` dispara `.github/workflows/deploy-pages.yml` (`build-and-test` + `deploy` no GitHub Pages).
 - **Higiene do repositório:** nunca commitar arquivos reais de proposições/emendas de teste (`.zip`, `.pdf`, `.docx`, `.json` de sessão) no Git.
 

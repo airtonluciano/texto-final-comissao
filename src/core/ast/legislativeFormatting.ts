@@ -115,3 +115,39 @@ export function splitInlineDevices(text: string): string {
 
   return result;
 }
+
+export const EPIGRAFE_LINE_REGEX =
+  /^(PROJETO DE LEI(?:\s+COMPLEMENTAR)?|PROPOSTA DE EMENDA [ÀA] CONSTITUI[ÇC][ÃA]O|MEDIDA PROVIS[ÓO]RIA|DECRETO(?:\s+LEGISLATIVO)?|RESOLU[ÇC][ÃA]O|LEI(?:\s+COMPLEMENTAR|\s+ORDIN[ÁA]RIA|\s+DELEGADA)?|EMENDA CONSTITUCIONAL)\s*(?:N[º°o\.]?\s*(?:[\d\.\/-]+.*|(?:LEXML_[A-Z0-9_]+|[_…-]+)?(?:\s*,?\s*DE(?:\s+(?:\d{4}|LEXML_[A-Z0-9_]+|[_…-]+))?|\s*\/\s*(?:\d{4}|LEXML_[A-Z0-9_]+|[_…-]+)?)?))?$/i;
+
+/**
+ * Normaliza epígrafe importada convertendo-a para MAIÚSCULAS e removendo
+ * placeholders LexML (LEXML_EPIGRAFE_*), lacunas com sublinhados e espaços estranhos.
+ */
+export function normalizeImportedEpigrafe(rawLine: string): string {
+  return rawLine
+    .replace(/\bLEXML_EPIGRAFE(?:_[A-Z0-9]+)*\b/gi, '')
+    .replace(/_{2,}/g, '')
+    .replace(/[\s\u00A0\u2000-\u200B\uFEFF]+/g, ' ')
+    .replace(/\s+,/g, ',')
+    .trim()
+    .toLocaleUpperCase('pt-BR');
+}
+
+/**
+ * Normaliza apenas a linha de epígrafe (primeira linha não vazia, se corresponder a
+ * uma espécie normativa reconhecida) na importação do texto inicial da proposição.
+ */
+export function normalizeInitialBillEpigrafe(text: string): string {
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) continue;
+    if (EPIGRAFE_LINE_REGEX.test(trimmed)) {
+      lines[i] = normalizeImportedEpigrafe(trimmed);
+      return lines.join('\n');
+    }
+    break;
+  }
+  return text;
+}
+

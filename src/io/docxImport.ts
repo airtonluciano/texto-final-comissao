@@ -1,8 +1,9 @@
 import JSZip from 'jszip';
 import mammoth from 'mammoth';
+import { normalizeInitialBillEpigrafe } from '../core/ast/legislativeFormatting';
+import { DocxStyleNumberingInfo, createDocxNumberingResolver } from './docxNumbering';
 
-interface StyleCapsInfo {
-  basedOn?: string;
+interface StyleInfo extends DocxStyleNumberingInfo {
   ownCaps?: boolean;
 }
 
@@ -40,11 +41,21 @@ function parseCapsFromRpr(rPrXml: string | undefined): boolean | undefined {
   return true;
 }
 
-function parseStylesCaps(stylesXml?: string): {
-  styles: Map<string, StyleCapsInfo>;
+function parseNumPrFromPpr(pPrXml: string | undefined): { numId?: string; ilvl?: number } {
+  if (!pPrXml) return {};
+  const numPrXml = pPrXml.match(/<w:numPr(?:\s+[^>]*)?>([\s\S]*?)<\/w:numPr>/)?.[1];
+  if (!numPrXml) return {};
+  const numId = numPrXml.match(/<w:numId\b[^>]*w:val\s*=\s*["']([^"']+)["']/)?.[1];
+  const ilvlRaw = numPrXml.match(/<w:ilvl\b[^>]*w:val\s*=\s*["'](\d+)["']/)?.[1];
+  const ilvl = ilvlRaw !== undefined ? parseInt(ilvlRaw, 10) : undefined;
+  return { numId, ilvl };
+}
+
+function parseStylesInfo(stylesXml?: string): {
+  styles: Map<string, StyleInfo>;
   docDefaultCaps?: boolean;
 } {
-  const styles = new Map<string, StyleCapsInfo>();
+  const styles = new Map<string, StyleInfo>();
   if (!stylesXml) return { styles };
 
   const docDefMatch = stylesXml.match(
@@ -61,11 +72,15 @@ function parseStylesCaps(stylesXml?: string): {
     if (!idMatch) continue;
     const styleId = idMatch[1];
     const basedOnMatch = body.match(/<w:basedOn\b[^>]*w:val\s*=\s*["']([^"']+)["']/);
-    const rPrMatch = body.match(/<w:rPr>([\s\S]*?)<\/w:rPr>/);
+    const pPrMatch = body.match(/<w:pPr(?:\s+[^>]*)?>([\s\S]*?)<\/w:pPr>/);
+    const { numId, ilvl } = parseNumPrFromPpr(pPrMatch?.[1]);
+    const rPrMatch = body.match(/<w:rPr(?:\s+[^>]*)?>([\s\S]*?)<\/w:rPr>/);
 
     styles.set(styleId, {
       basedOn: basedOnMatch?.[1],
       ownCaps: parseCapsFromRpr(rPrMatch?.[1]),
+      numId,
+      ilvl,
     });
   }
 
@@ -73,12 +88,17 @@ function parseStylesCaps(stylesXml?: string): {
 }
 
 /**
- * Extrai texto de `word/document.xml` (e opcionalmente `word/styles.xml`) preservando
- * integralmente a formatação visual de "Todas em maiúsculas" (<w:caps/>) definida no trecho,
- * no parágrafo ou herdada via estilos do Word.
+ * Extrai texto de `word/document.xml` (e opcionalmente `word/styles.xml` e `word/numbering.xml`)
+ * preservando integralmente a formatação visual de "Todas em maiúsculas" (<w:caps/>)
+ * e materializando marcadores de listas numeradas automáticas do Word (<w:numPr>).
  */
-export function extractTextFromDocxXml(documentXml: string, stylesXml?: string): string {
-  const { styles, docDefaultCaps } = parseStylesCaps(stylesXml);
+export function extractTextFromDocxXml(
+  documentXml: string,
+  stylesXml?: string,
+  numberingXml?: string
+): string {
+  const { styles, docDefaultCaps } = parseStylesInfo(stylesXml);
+  const numberingResolver = createDocxNumberingResolver(numberingXml, styles);
 
   const resolveStyleCaps = (
     styleId: string | undefined,
@@ -107,16 +127,17 @@ export function extractTextFromDocxXml(documentXml: string, stylesXml?: string):
       continue;
     }
 
-    const pPrMatch = pBody.match(/<w:pPr>([\s\S]*?)<\/w:pPr>/);
+    const pPrMatch = pBody.match(/<w:pPr(?:\s+[^>]*)?>([\s\S]*?)<\/w:pPr>/);
     const pPrXml = pPrMatch?.[1] ?? '';
     const pStyleId = pPrXml.match(/<w:pStyle\b[^>]*w:val\s*=\s*["']([^"']+)["']/)?.[1];
-    const pRprXml = pPrXml.match(/<w:rPr>([\s\S]*?)<\/w:rPr>/)?.[1];
+    const { numId: pNumId, ilvl: pIlvl } = parseNumPrFromPpr(pPrXml);
+    const pRprXml = pPrXml.match(/<w:rPr(?:\s+[^>]*)?>([\s\S]*?)<\/w:rPr>/)?.[1];
     const pRprCaps = parseCapsFromRpr(pRprXml);
     const paragraphCaps =
       pRprCaps !== undefined ? pRprCaps : resolveStyleCaps(pStyleId);
 
     // Remove <w:pPr> antes de ler os <w:r> do parágrafo
-    const runsContainer = pBody.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/, '');
+    const runsContainer = pBody.replace(/<w:pPr(?:\s+[^>]*)?>[\s\S]*?<\/w:pPr>/, '');
 
     let paraText = '';
     const rRegex = /<w:r(?:\s+[^>]*)?>([\s\S]*?)<\/w:r>/g;
@@ -124,7 +145,7 @@ export function extractTextFromDocxXml(documentXml: string, stylesXml?: string):
 
     while ((rMatch = rRegex.exec(runsContainer)) !== null) {
       const rBody = rMatch[1];
-      const rPrXml = rBody.match(/<w:rPr>([\s\S]*?)<\/w:rPr>/)?.[1];
+      const rPrXml = rBody.match(/<w:rPr(?:\s+[^>]*)?>([\s\S]*?)<\/w:rPr>/)?.[1];
       const rStyleId = rPrXml?.match(/<w:rStyle\b[^>]*w:val\s*=\s*["']([^"']+)["']/)?.[1];
       const rOwnCaps = parseCapsFromRpr(rPrXml);
 
@@ -137,7 +158,7 @@ export function extractTextFromDocxXml(documentXml: string, stylesXml?: string):
               ? paragraphCaps
               : docDefaultCaps ?? false;
 
-      const contentXml = rBody.replace(/<w:rPr>[\s\S]*?<\/w:rPr>/, '');
+      const contentXml = rBody.replace(/<w:rPr(?:\s+[^>]*)?>[\s\S]*?<\/w:rPr>/, '');
       const tokenRegex =
         /<w:t(?:\s+[^>]*)?>([\s\S]*?)<\/w:t>|<w:tab(?:\s+[^>]*)?\/>|<w:br(?:\s+[^>]*)?\/>|<w:cr(?:\s+[^>]*)?\/>|<w:noBreakHyphen(?:\s+[^>]*)?\/>/g;
       let tMatch: RegExpExecArray | null;
@@ -156,6 +177,16 @@ export function extractTextFromDocxXml(documentXml: string, stylesXml?: string):
       }
     }
 
+    if (numberingResolver && paraText.trim().length > 0) {
+      const resolved = numberingResolver.nextPrefix(pNumId, pIlvl, pStyleId);
+      if (resolved) {
+        paraText =
+          resolved.suff === 'nothing'
+            ? `${resolved.label}${paraText}`
+            : `${resolved.label.trimEnd()} ${paraText.replace(/^[ \t]+/, '')}`;
+      }
+    }
+
     paragraphs.push(paraText);
   }
 
@@ -164,7 +195,7 @@ export function extractTextFromDocxXml(documentXml: string, stylesXml?: string):
 
 /**
  * Importa arquivo .txt ou .docx 100% no navegador (offline),
- * preservando integralmente o texto literal e respeitando formatação <w:caps/> no Word.
+ * preservando integralmente o texto literal, respeitando <w:caps/> e listas automáticas (<w:numPr>).
  */
 export async function readTextOrDocxFile(file: File): Promise<string> {
   const lowerName = file.name.toLowerCase();
@@ -178,21 +209,23 @@ export async function readTextOrDocxFile(file: File): Promise<string> {
         const documentXml = await docFile.async('string');
         const stylesFile = zip.file('word/styles.xml');
         const stylesXml = stylesFile ? await stylesFile.async('string') : undefined;
-        const extracted = extractTextFromDocxXml(documentXml, stylesXml);
+        const numberingFile = zip.file('word/numbering.xml');
+        const numberingXml = numberingFile ? await numberingFile.async('string') : undefined;
+        const extracted = extractTextFromDocxXml(documentXml, stylesXml, numberingXml);
         if (extracted.length > 0) {
-          return extracted;
+          return normalizeInitialBillEpigrafe(extracted);
         }
       }
     } catch {
       // Fallback silencioso para mammoth caso o pacote XML tenha estrutura atípica
     }
     const result = await mammoth.extractRawText({ arrayBuffer });
-    return result.value.replace(/\r\n/g, '\n').trim();
+    return normalizeInitialBillEpigrafe(result.value.replace(/\r\n/g, '\n').trim());
   }
 
   if (lowerName.endsWith('.txt') || lowerName.endsWith('.md') || file.type.startsWith('text/')) {
     const text = await file.text();
-    return text.replace(/\r\n/g, '\n').trim();
+    return normalizeInitialBillEpigrafe(text.replace(/\r\n/g, '\n').trim());
   }
 
   throw new Error('Formato não suportado. Utilize arquivos .txt ou .docx.');

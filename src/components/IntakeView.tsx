@@ -88,7 +88,7 @@ export const IntakeView: React.FC<Props> = ({
         const res = await importLexmlInitialPackage(file);
         onImportStructuredInitial(res.nodes, res.serializedText, res.meta, res.suggestedTitle);
         setImportNotice(
-          `Pacote LexML importado com ${res.nodes.length} bloco(s)/artigo(s) estruturados${res.meta.hasPlaceholderEpigrafe ? ' (minuta ainda não numerada — epígrafe com marcador LEXML)' : ''}.`
+          `Pacote LexML importado com ${res.nodes.length} bloco(s)/artigo(s) estruturados${res.meta.hasPlaceholderEpigrafe ? ' (minuta ainda não numerada — preencha número e ano na epígrafe)' : ''}.`
         );
         recomputeCompatWarnings(res.meta, res.serializedText, amendments);
       } else {

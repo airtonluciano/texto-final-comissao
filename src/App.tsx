@@ -44,6 +44,7 @@ import {
   OnboardingDemoData,
   OnboardingDemoStage,
 } from './components/onboarding/onboardingDemo';
+import { APP_VERSION } from './version';
 
 type AppStep = 'intake' | 'turns' | 'report';
 
@@ -450,7 +451,12 @@ export const App: React.FC = () => {
           <div className="brand" data-onboarding="brand">
             <Scale size={26} />
             <div>
-              <h1>Construtor de Texto Final</h1>
+              <div className="brand-title-row">
+                <h1>Construtor de Texto Final</h1>
+                <span className="app-version" title={`Versão ${APP_VERSION}`}>
+                  v{APP_VERSION}
+                </span>
+              </div>
               <small>Criação da minuta do texto final para as comissões</small>
             </div>
           </div>

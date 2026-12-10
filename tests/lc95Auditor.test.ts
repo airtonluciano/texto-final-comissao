@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseLegislativeText } from '../src/core/ast/parser';
+import { flattenAst, parseLegislativeText } from '../src/core/ast/parser';
 import {
   applyMechanicalFix,
   proposeMechanicalFix,
@@ -172,5 +172,39 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
       reportAfter.findings.some((f) => f.ruleId === 'LC95-ART12-FECHAMENTO-POSICAO')
     ).toBe(false);
     expect(reportAfter.summary.errors).toBe(0);
+  });
+
+  it('reconhece epígrafe normalizada sem número preservando ementa sem falso alerta de siglas e exigindo preenchimento oficial', async () => {
+    const draftBill = `PROJETO DE LEI Nº, DE 2026
+
+Institui diretrizes gerais para a política pública educacional.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º Ficam instituídas as diretrizes gerais.
+
+Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const ast = parseLegislativeText(draftBill);
+    const flat = flattenAst(ast);
+    expect(flat.filter((n) => n.type === 'texto_livre')).toHaveLength(0);
+    const epigNode = flat.find((n) => n.type === 'epigrafe');
+    expect(epigNode).toBeDefined();
+    expect(flat.find((n) => n.type === 'ementa')).toBeDefined();
+
+    const report = await generateQualityReport({
+      initialText: draftBill,
+      finalAst: ast,
+      turns: [],
+    });
+
+    const epigError = report.findings.find(
+      (f) => f.ruleId === 'LC95-ART4-EPIGRAFE' && f.severity === 'error'
+    );
+    expect(epigError).toBeDefined();
+    expect(epigError?.nodeId).toBe(epigNode?.id);
+    expect(report.findings.find((f) => f.ruleId === 'LC95-ART5-EMENTA')?.severity).toBe('ok');
+    expect(report.findings.some((f) => f.ruleId === 'LC95-ART11-IIE-SIGLA')).toBe(false);
+    expect(report.findings.some((f) => f.ruleId === 'LC95-TEXTO-NAO-ARTICULADO')).toBe(false);
   });
 });
