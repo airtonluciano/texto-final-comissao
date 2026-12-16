@@ -1,7 +1,10 @@
 /**
- * Inicialização do Google Tag Manager (GTM-M6RZP745) com detecção de modo PWA vs. navegador.
+ * Inicialização direta do Google Analytics 4 (gtag.js — G-B79RM3XZFB)
+ * com detecção de modo PWA instalada vs. acesso direto no navegador.
  * Mantido em módulo TypeScript para evitar `script-src 'unsafe-inline'` na CSP.
  */
+
+const GA_MEASUREMENT_ID = 'G-B79RM3XZFB';
 
 type AppAccessMode = 'pwa' | 'browser';
 
@@ -28,20 +31,20 @@ export function initAnalytics(): void {
 
   const accessMode = detectAppAccessMode();
   window.dataLayer = window.dataLayer || [];
-  window.gtag = function gtag() {
+  function gtag(..._args: unknown[]) {
+    // O gtag.js exige que o objeto `arguments` seja inserido em `dataLayer`.
     // eslint-disable-next-line prefer-rest-params
     window.dataLayer.push(arguments);
-  };
+  }
+  window.gtag = gtag;
 
-  window.dataLayer.push({
-    'gtm.start': Date.now(),
-    event: 'gtm.js',
+  gtag('js', new Date());
+  gtag('config', GA_MEASUREMENT_ID, {
     app_mode: accessMode,
   });
 
   window.addEventListener('appinstalled', () => {
-    window.dataLayer.push({
-      event: 'pwa_installed',
+    gtag('event', 'pwa_installed', {
       app_mode: 'pwa',
     });
   });
