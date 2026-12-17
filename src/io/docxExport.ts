@@ -24,6 +24,7 @@ const MARGIN_RIGHT = convertMillimetersToTwip(25);
 const MARGIN_BOTTOM = convertMillimetersToTwip(25);
 const FIRST_LINE_INDENT = convertMillimetersToTwip(25);
 const AMENDMENT_BLOCK_LEFT_INDENT = convertMillimetersToTwip(20);
+const AMENDMENT_BLOCK_RIGHT_INDENT = convertMillimetersToTwip(20);
 const AMENDMENT_BLOCK_FIRST_LINE_INDENT = convertMillimetersToTwip(15);
 const EMENTA_LEFT_INDENT = convertMillimetersToTwip(75);
 const LINE_SPACING_1_5 = { line: 360, lineRule: LineRuleType.AUTO };
@@ -142,8 +143,12 @@ export async function exportAstToDocxBlob(ast: LegislativeNode[]): Promise<Blob>
     // Dispositivos normativos (Artigo, Parágrafo, Inciso, Alínea, Item, Bloco Art. 12, Texto livre)
     const indent = node.inAmendmentBlock
       ? node.type === 'bloco_alteracao'
-        ? { left: AMENDMENT_BLOCK_LEFT_INDENT }
-        : { left: AMENDMENT_BLOCK_LEFT_INDENT, firstLine: AMENDMENT_BLOCK_FIRST_LINE_INDENT }
+        ? { left: AMENDMENT_BLOCK_LEFT_INDENT, right: AMENDMENT_BLOCK_RIGHT_INDENT }
+        : {
+            left: AMENDMENT_BLOCK_LEFT_INDENT,
+            right: AMENDMENT_BLOCK_RIGHT_INDENT,
+            firstLine: AMENDMENT_BLOCK_FIRST_LINE_INDENT,
+          }
       : { firstLine: FIRST_LINE_INDENT };
 
     paragraphs.push(

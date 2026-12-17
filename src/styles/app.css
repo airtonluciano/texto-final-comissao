@@ -446,6 +446,7 @@ select:focus {
 
 .preview-node-amendment-block {
   margin-left: 1.75rem;
+  margin-right: 1.75rem;
   padding-left: 0.85rem;
   border-left: 2px solid #cbd5e1;
 }
@@ -684,6 +685,7 @@ select:focus {
   }
   .print-node-amendment-block {
     margin-left: 2cm;
+    margin-right: 2cm;
     text-indent: 1.5cm;
   }
   .print-node-bloco_alteracao.print-node-amendment-block {
