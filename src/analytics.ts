@@ -39,11 +39,18 @@ export function initAnalytics(): void {
   window.gtag = gtag;
 
   gtag('js', new Date());
+  gtag('set', {
+    app_mode: accessMode,
+  });
   gtag('config', GA_MEASUREMENT_ID, {
+    send_page_view: false,
+  });
+  gtag('event', 'page_view', {
     app_mode: accessMode,
   });
 
   window.addEventListener('appinstalled', () => {
+    gtag('set', { app_mode: 'pwa' });
     gtag('event', 'pwa_installed', {
       app_mode: 'pwa',
     });
