@@ -418,12 +418,36 @@ select:focus {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 1.5rem 1.75rem;
-  white-space: pre-wrap;
   font-family: Georgia, 'Times New Roman', serif;
   font-size: 0.98rem;
   line-height: 1.7;
   max-height: 620px;
   overflow-y: auto;
+}
+
+.preview-node {
+  margin: 0 0 0.55rem 0;
+  white-space: pre-wrap;
+  text-align: justify;
+}
+
+.preview-node-epigrafe {
+  text-align: center;
+  font-weight: 700;
+  margin-bottom: 1rem;
+}
+
+.preview-node-ementa {
+  margin-left: 28%;
+  margin-bottom: 1rem;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.preview-node-amendment-block {
+  margin-left: 1.75rem;
+  padding-left: 0.85rem;
+  border-left: 2px solid #cbd5e1;
 }
 
 .score-ring {
@@ -657,6 +681,13 @@ select:focus {
     text-indent: 2.5cm;
     padding-left: 0;
     margin-left: 0;
+  }
+  .print-node-amendment-block {
+    margin-left: 2cm;
+    text-indent: 1.5cm;
+  }
+  .print-node-bloco_alteracao.print-node-amendment-block {
+    text-indent: 0;
   }
   .print-node-fecho {
     text-align: left;

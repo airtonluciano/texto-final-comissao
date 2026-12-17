@@ -48,6 +48,7 @@ interface Props {
 }
 
 function getPrintNodeClass(node: LegislativeNode): string {
+  const amendmentClass = node.inAmendmentBlock ? ' print-node-amendment-block' : '';
   if (
     node.type === 'parte' ||
     node.type === 'livro' ||
@@ -56,9 +57,9 @@ function getPrintNodeClass(node: LegislativeNode): string {
     node.type === 'secao' ||
     node.type === 'subsecao'
   ) {
-    return 'print-node print-node-heading';
+    return `print-node print-node-heading${amendmentClass}`;
   }
-  return `print-node print-node-${node.type}`;
+  return `print-node print-node-${node.type}${amendmentClass}`;
 }
 
 function renderFormattedSegments(node: LegislativeNode): React.ReactNode {
@@ -303,7 +304,18 @@ export const QualityReportView: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="legislative-preview">{finalText}</div>
+        <div className="legislative-preview">
+          {flatFinalNodes.map((node) => (
+            <p
+              key={`preview-${node.id}`}
+              className={`preview-node preview-node-${node.type}${
+                node.inAmendmentBlock ? ' preview-node-amendment-block' : ''
+              }`}
+            >
+              {renderFormattedSegments(node)}
+            </p>
+          ))}
+        </div>
       </div>
 
       {/* Coluna Direita: Relatório de Qualidade em 3 Camadas + Revisão Final */}
