@@ -3,15 +3,18 @@ import {
   AlertTriangle,
   ArrowRight,
   Ban,
+  Check,
   CheckCircle2,
   Cpu,
   History,
   ListOrdered,
+  Pencil,
   Plus,
   RotateCcw,
   ShieldCheck,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   AffectedReference,
@@ -73,6 +76,10 @@ interface Props {
   apiKey: string;
   onCommitTurn: (snapshot: TurnSnapshot, renumberedLabels: string[]) => void;
   onRollbackToTurn: (turnIndex: number) => void;
+  onUpdateAmendment?: (
+    amendmentId: string,
+    updates: { label: string; rawText: string; clearStructured?: boolean }
+  ) => void;
   onFinishToReport: () => void;
 }
 
@@ -84,6 +91,7 @@ export const TurnWorkbench: React.FC<Props> = ({
   apiKey,
   onCommitTurn,
   onRollbackToTurn,
+  onUpdateAmendment,
   onFinishToReport,
 }) => {
   const nextTurnIndex = turns.length;
@@ -102,6 +110,11 @@ export const TurnWorkbench: React.FC<Props> = ({
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [llmLoading, setLlmLoading] = useState(false);
 
+  // Edição inline da emenda ativa no turno
+  const [isEditingAmendment, setIsEditingAmendment] = useState(false);
+  const [editAmendLabel, setEditAmendLabel] = useState('');
+  const [editAmendText, setEditAmendText] = useState('');
+
   // Campos do Mapeador Manual Assistido
   const [manualOpType, setManualOpType] = useState<OperationType>('replace_node');
   const [manualTargetId, setManualTargetId] = useState<string>('');
@@ -109,8 +122,9 @@ export const TurnWorkbench: React.FC<Props> = ({
   const [manualTargetSub, setManualTargetSub] = useState<string>('');
   const [manualReplaceSub, setManualReplaceSub] = useState<string>('');
 
-  // Ao mudar o turno ativo, prioriza interpretador estruturado ETA/LexML quando disponível; senão usa o determinístico textual
+  // Ao mudar o turno ativo ou o texto da emenda, reinterpreta automaticamente (priorizando ETA/LexML estruturado quando disponível)
   useEffect(() => {
+    setIsEditingAmendment(false);
     if (!activeAmendment) {
       setProposedOps([]);
       setPreviewSnapshot(null);
@@ -139,7 +153,7 @@ export const TurnWorkbench: React.FC<Props> = ({
     setManualNewText('');
     setManualTargetSub('');
     setManualReplaceSub('');
-  }, [activeAmendment?.id, currentAst]);
+  }, [activeAmendment?.id, activeAmendment?.rawText, activeAmendment?.structured, currentAst]);
 
   // Sempre que proposedOps mudar, simula o turno para gerar pré-visualização de diff + Trava Verbatim
   useEffect(() => {
@@ -225,6 +239,32 @@ export const TurnWorkbench: React.FC<Props> = ({
     setManualNewText('');
     setManualTargetSub('');
     setManualReplaceSub('');
+  };
+
+  const handleStartEditAmendment = () => {
+    if (!activeAmendment) return;
+    setEditAmendLabel(activeAmendment.label);
+    setEditAmendText(activeAmendment.rawText);
+    setIsEditingAmendment(true);
+  };
+
+  const handleCancelEditAmendment = () => {
+    setIsEditingAmendment(false);
+    setEditAmendLabel('');
+    setEditAmendText('');
+  };
+
+  const handleSaveEditAmendment = () => {
+    if (!activeAmendment || !onUpdateAmendment) return;
+    const trimmedText = editAmendText.trim();
+    if (!trimmedText) return;
+    const textChanged = trimmedText !== activeAmendment.rawText.trim();
+    onUpdateAmendment(activeAmendment.id, {
+      label: editAmendLabel.trim() || activeAmendment.label,
+      rawText: trimmedText,
+      clearStructured: textChanged,
+    });
+    setIsEditingAmendment(false);
   };
 
   const handleRemoveOp = (opId: string) => {
@@ -335,6 +375,16 @@ export const TurnWorkbench: React.FC<Props> = ({
                 Turno {nextTurnIndex + 1} de {amendments.length}: {activeAmendment.label}
               </h2>
               <div className="row-gap">
+                {onUpdateAmendment && !isEditingAmendment && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={handleStartEditAmendment}
+                    title="Editar o comando ou texto da emenda e reinterpretar este turno"
+                  >
+                    <Pencil size={14} /> Editar Emenda
+                  </button>
+                )}
                 {llmConfig.enabled && (
                   <button
                     type="button"
@@ -357,19 +407,74 @@ export const TurnWorkbench: React.FC<Props> = ({
               </div>
             </div>
 
-            <div
-              className="mono-box"
-              style={{
-                background: '#f8fafc',
-                border: '1px solid var(--border)',
-                borderRadius: 8,
-                padding: '0.8rem',
-                whiteSpace: 'pre-wrap',
-                marginBottom: '0.85rem',
-              }}
-            >
-              {activeAmendment.rawText}
-            </div>
+            {isEditingAmendment ? (
+              <div
+                style={{
+                  background: '#f8fafc',
+                  border: '1px solid var(--border)',
+                  borderRadius: 8,
+                  padding: '0.8rem',
+                  marginBottom: '0.85rem',
+                }}
+              >
+                <div className="field-group" style={{ marginBottom: '0.5rem' }}>
+                  <label htmlFor="turn-edit-amend-label">Identificação da Emenda</label>
+                  <input
+                    id="turn-edit-amend-label"
+                    type="text"
+                    value={editAmendLabel}
+                    onChange={(e) => setEditAmendLabel(e.target.value)}
+                  />
+                </div>
+                <div className="field-group" style={{ marginBottom: '0.55rem' }}>
+                  <label htmlFor="turn-edit-amend-text">Texto Literal da Emenda</label>
+                  <textarea
+                    id="turn-edit-amend-text"
+                    className="mono"
+                    rows={8}
+                    value={editAmendText}
+                    onChange={(e) => setEditAmendText(e.target.value)}
+                  />
+                </div>
+                {activeAmendment.structured && (
+                  <div className="help-text" style={{ marginBottom: '0.55rem' }}>
+                    Ao alterar o texto de uma emenda estruturada (ETA/LexML), o turno passará a
+                    interpretar a redação editada acima.
+                  </div>
+                )}
+                <div className="row-gap">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={handleSaveEditAmendment}
+                    disabled={!editAmendText.trim()}
+                  >
+                    <Check size={14} /> Salvar e reinterpretar
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={handleCancelEditAmendment}
+                  >
+                    <X size={14} /> Cancelar
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div
+                className="mono-box"
+                style={{
+                  background: '#f8fafc',
+                  border: '1px solid var(--border)',
+                  borderRadius: 8,
+                  padding: '0.8rem',
+                  whiteSpace: 'pre-wrap',
+                  marginBottom: '0.85rem',
+                }}
+              >
+                {activeAmendment.rawText}
+              </div>
+            )}
 
             {explanation && (
               <div

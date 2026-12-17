@@ -1,5 +1,5 @@
 import { ASTOperation, LegislativeNode } from '../ast/types';
-import { flattenAst } from '../ast/parser';
+import { flattenAst, parseLegislativeText } from '../ast/parser';
 import {
   indexToLetter,
   intToRoman,
@@ -998,6 +998,288 @@ const DEL_EXPR_INVERTED_REGEX = new RegExp(
   'i'
 );
 
+function cleanTrailingBlockClose(text: string): string {
+  return text.replace(/\s*["”']?\s*\(NR\)\s*["”']?$/i, '').trimEnd();
+}
+
+function extractSubtreeLiteral(sourceText: string, node: LegislativeNode): string {
+  const flat = flattenAst([node]);
+  let minStart = Infinity;
+  let maxEnd = -1;
+  for (const n of flat) {
+    for (const p of n.provenance) {
+      if (p.startOffset < minStart) minStart = p.startOffset;
+      if (p.endOffset > maxEnd) maxEnd = p.endOffset;
+    }
+  }
+  if (minStart < Infinity && maxEnd > minStart) {
+    return cleanTrailingBlockClose(sourceText.slice(minStart, maxEnd).trim());
+  }
+  return cleanTrailingBlockClose(node.rawLine.trim());
+}
+
+function isOmissionNode(node: LegislativeNode): boolean {
+  return (
+    node.type === 'bloco_alteracao' ||
+    (node.type === 'texto_livre' && isOmissionLine(node.text))
+  );
+}
+
+function childMatchesExisting(
+  incoming: LegislativeNode,
+  existing: {
+    type: LegislativeNode['type'];
+    ordinalNumber?: number;
+    alphaSuffix?: string;
+    isUniqueParagraph?: boolean;
+  }
+): boolean {
+  if (incoming.type !== existing.type) return false;
+  const incSpec = getNodeOrdinalSpec(incoming);
+  if (incSpec.isUniqueParagraph && existing.isUniqueParagraph) return true;
+  if (incSpec.isUniqueParagraph || existing.isUniqueParagraph) return false;
+  return (
+    incSpec.ordinalNumber !== undefined &&
+    existing.ordinalNumber === incSpec.ordinalNumber &&
+    (existing.alphaSuffix ?? '') === (incSpec.alphaSuffix ?? '')
+  );
+}
+
+function buildChildNormalizedKey(parentKey: string, child: LegislativeNode): string {
+  const leafSegment = child.normalizedKey.includes('.')
+    ? child.normalizedKey.replace(/^art\.[^.]+\./, '')
+    : child.normalizedKey;
+  return `${parentKey}.${leafSegment}`;
+}
+
+/**
+ * Desdobra emendas modificativas parciais sobre artigo em bloco alterador (ex.: "Dê-se ao art. 6º
+ * da Lei nº X, na forma do art. 5º do projeto, a seguinte redação:" com linhas pontilhadas preservando
+ * caput e/ou subdispositivos existentes) em operações cirúrgicas por dispositivo.
+ */
+function tryBuildPartialAmendmentBlockOps(
+  target: LegislativeNode,
+  body: string,
+  header: string
+): InterpretationResult | null {
+  if (!target.inAmendmentBlock || target.type !== 'artigo') {
+    return null;
+  }
+
+  const parsed = parseLegislativeText(body, 'amendment_preview', 0, {
+    assumeNormativeContext: true,
+  });
+  const nonOmissionRoots = parsed.filter((n) => !isOmissionNode(n));
+  if (nonOmissionRoots.length !== 1 || nonOmissionRoots[0].type !== 'artigo') {
+    return null;
+  }
+
+  const incomingArt = nonOmissionRoots[0];
+  const caputIsOmission = isOmissionLine(incomingArt.text);
+  const hasOmissionChild =
+    parsed.some(isOmissionNode) || incomingArt.children.some(isOmissionNode);
+  const headerTargetsCaput = /\bcaput\b/i.test(header);
+
+  // Se não há qualquer sinal de recorte parcial (pontilhado ou menção a caput), deixa o fluxo normal atuar
+  if (!caputIsOmission && !hasOmissionChild && !headerTargetsCaput) {
+    return null;
+  }
+
+  const substantiveChildren = incomingArt.children.filter((c) => !isOmissionNode(c));
+
+  // Se houver texto livre não classificado no meio do bloco parcial, falha com segurança para revisão manual
+  if (substantiveChildren.some((c) => c.type === 'texto_livre')) {
+    return {
+      operations: [],
+      confidence: 0,
+      explanation: `Alteração parcial em ${target.label} contém trechos não estruturados que exigem revisão no Mapeador Manual Assistido.`,
+      requiresManualReview: true,
+    };
+  }
+
+  const ops: ASTOperation[] = [];
+  const modifiedLabels: string[] = [];
+  const insertedLabels: string[] = [];
+
+  if (!caputIsOmission && incomingArt.text.trim().length > 0) {
+    const caputLine = cleanTrailingBlockClose(incomingArt.rawLine.trim());
+    ops.push({
+      id: nextOpId(),
+      type: 'replace_node',
+      targetNodeId: target.id,
+      targetDescription: `caput de ${target.label}`,
+      newText: caputLine,
+      proposedBy: 'deterministic',
+      confidence: 0.92,
+      reason: `Nova redação literal para o caput de ${target.label}, preservando desdobramentos inalterados.`,
+    });
+    modifiedLabels.push(`caput de ${target.label}`);
+  }
+
+  interface VirtualChild {
+    nodeIdOrKey: string;
+    label: string;
+    type: LegislativeNode['type'];
+    ordinalNumber?: number;
+    alphaSuffix?: string;
+    isUniqueParagraph?: boolean;
+  }
+
+  const virtualChildren: VirtualChild[] = target.children.map((c) => {
+    const spec = getNodeOrdinalSpec(c);
+    return {
+      nodeIdOrKey: c.id,
+      label: c.label || c.type,
+      type: c.type,
+      ordinalNumber: spec.ordinalNumber,
+      alphaSuffix: spec.alphaSuffix,
+      isUniqueParagraph: spec.isUniqueParagraph,
+    };
+  });
+
+  for (const child of substantiveChildren) {
+    const childIsOmissionStub = isOmissionLine(child.text) && child.children.length === 0;
+    const existingIdx = virtualChildren.findIndex((vc) => childMatchesExisting(child, vc));
+
+    if (existingIdx >= 0) {
+      if (childIsOmissionStub) {
+        // Linha contextual pontilhada de subdispositivo já existente (ex.: "§ 1º ......"): preservar intocado
+        continue;
+      }
+      const existing = virtualChildren[existingIdx];
+      const childLiteral = extractSubtreeLiteral(body, child);
+      ops.push({
+        id: nextOpId(),
+        type: 'replace_node',
+        targetNodeId: existing.nodeIdOrKey,
+        targetDescription: `${existing.label} (${target.label})`,
+        newText: childLiteral,
+        proposedBy: 'deterministic',
+        confidence: 0.92,
+        reason: `Nova redação literal para ${existing.label} de ${target.label}, preservando demais dispositivos do bloco alterador.`,
+      });
+      modifiedLabels.push(existing.label);
+      continue;
+    }
+
+    // Subdispositivo novo a ser inserido na posição ordinal correta dentro do artigo alterador
+    const childLiteral = extractSubtreeLiteral(body, child);
+    const childSpec = getNodeOrdinalSpec(child);
+    const sameType = virtualChildren.filter((vc) => vc.type === child.type);
+
+    let opType: 'insert_after' | 'insert_before' | 'insert_first_child' = 'insert_first_child';
+    let anchorTargetId = target.id;
+    let anchorLabel = target.label;
+    let insertVirtualIdx = virtualChildren.length;
+
+    if (sameType.length > 0) {
+      let prevSame: VirtualChild | null = null;
+      let nextSame: VirtualChild | null = null;
+      for (const vc of sameType) {
+        const cmp = compareDeviceOrder(
+          vc.ordinalNumber,
+          vc.alphaSuffix,
+          childSpec.ordinalNumber,
+          childSpec.alphaSuffix
+        );
+        if (cmp < 0) {
+          prevSame = vc;
+        } else if (cmp > 0 && !nextSame) {
+          nextSame = vc;
+        }
+      }
+
+      if (prevSame) {
+        opType = 'insert_after';
+        anchorTargetId = prevSame.nodeIdOrKey;
+        anchorLabel = prevSame.label;
+        insertVirtualIdx = virtualChildren.indexOf(prevSame) + 1;
+      } else if (nextSame) {
+        opType = 'insert_before';
+        anchorTargetId = nextSame.nodeIdOrKey;
+        anchorLabel = nextSame.label;
+        insertVirtualIdx = virtualChildren.indexOf(nextSame);
+      } else {
+        const lastSame = sameType[sameType.length - 1];
+        opType = 'insert_after';
+        anchorTargetId = lastSame.nodeIdOrKey;
+        anchorLabel = lastSame.label;
+        insertVirtualIdx = virtualChildren.indexOf(lastSame) + 1;
+      }
+    } else if (virtualChildren.length > 0) {
+      if (child.type === 'inciso') {
+        const firstParIdx = virtualChildren.findIndex((vc) => vc.type === 'paragrafo');
+        if (firstParIdx >= 0) {
+          opType = 'insert_before';
+          anchorTargetId = virtualChildren[firstParIdx].nodeIdOrKey;
+          anchorLabel = virtualChildren[firstParIdx].label;
+          insertVirtualIdx = firstParIdx;
+        } else {
+          const lastChild = virtualChildren[virtualChildren.length - 1];
+          opType = 'insert_after';
+          anchorTargetId = lastChild.nodeIdOrKey;
+          anchorLabel = lastChild.label;
+          insertVirtualIdx = virtualChildren.length;
+        }
+      } else {
+        const lastChild = virtualChildren[virtualChildren.length - 1];
+        opType = 'insert_after';
+        anchorTargetId = lastChild.nodeIdOrKey;
+        anchorLabel = lastChild.label;
+        insertVirtualIdx = virtualChildren.length;
+      }
+    }
+
+    const posPhrase =
+      opType === 'insert_first_child'
+        ? 'Dentro de'
+        : opType === 'insert_before'
+          ? 'Antes de'
+          : 'Após';
+
+    ops.push({
+      id: nextOpId(),
+      type: opType,
+      targetNodeId: anchorTargetId,
+      targetDescription: `${posPhrase} ${anchorLabel} (${target.label})`,
+      newNodeType: child.type,
+      newText: childLiteral,
+      proposedBy: 'deterministic',
+      confidence: 0.9,
+      reason: `Acréscimo de ${child.label || child.type} ${posPhrase.toLowerCase()} ${anchorLabel} em ${target.label}.`,
+    });
+    insertedLabels.push(child.label || child.type);
+
+    virtualChildren.splice(insertVirtualIdx, 0, {
+      nodeIdOrKey: buildChildNormalizedKey(target.normalizedKey, child),
+      label: child.label || child.type,
+      type: child.type,
+      ordinalNumber: childSpec.ordinalNumber,
+      alphaSuffix: childSpec.alphaSuffix,
+      isUniqueParagraph: childSpec.isUniqueParagraph,
+    });
+  }
+
+  if (ops.length === 0) {
+    return null;
+  }
+
+  const parts: string[] = [];
+  if (modifiedLabels.length > 0) {
+    parts.push(`nova redação em ${modifiedLabels.join(', ')}`);
+  }
+  if (insertedLabels.length > 0) {
+    parts.push(`acréscimo de ${insertedLabels.join(', ')}`);
+  }
+
+  return {
+    operations: ops,
+    confidence: 0.91,
+    explanation: `Alteração parcial identificada em ${target.label} (${parts.join(' e ')}), preservando os demais dispositivos indicados por linhas pontilhadas.`,
+    requiresManualReview: false,
+  };
+}
+
 /**
  * Interpretador 100% determinístico e offline de comandos legislativos canônicos.
  */
@@ -1209,6 +1491,13 @@ export function interpretAmendmentDeterministic(
       const { targets, missingKeys } = resolveTargetNodes(currentAst, header);
       if (targets.length === 1 && missingKeys.length === 0) {
         const target = targets[0];
+
+        // Caso especial: emenda modificativa parcial sobre artigo em bloco alterador (com pontilhados ou menção a caput)
+        const partialBlockRes = tryBuildPartialAmendmentBlockOps(target, body, header);
+        if (partialBlockRes) {
+          return partialBlockRes;
+        }
+
         const unwrapped = unwrapContextualCitationEnvelope(body, target.inAmendmentBlock);
         let finalBody = unwrapped.text;
         let omissionNotice = '';

@@ -5,11 +5,14 @@ import {
   ArrowRight,
   ArrowUp,
   BookOpen,
+  Check,
   CheckCircle2,
   FileUp,
   FolderOpen,
+  Pencil,
   Plus,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   AmendmentInput,
@@ -55,6 +58,9 @@ export const IntakeView: React.FC<Props> = ({
 }) => {
   const [newAmendLabel, setNewAmendLabel] = useState('');
   const [newAmendText, setNewAmendText] = useState('');
+  const [editingAmendId, setEditingAmendId] = useState<string | null>(null);
+  const [editingLabel, setEditingLabel] = useState('');
+  const [editingText, setEditingText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [compatWarnings, setCompatWarnings] = useState<string[]>([]);
@@ -173,9 +179,45 @@ export const IntakeView: React.FC<Props> = ({
   };
 
   const removeAmendment = (id: string) => {
+    if (editingAmendId === id) {
+      setEditingAmendId(null);
+      setEditingLabel('');
+      setEditingText('');
+    }
     const nextList = amendments.filter((a) => a.id !== id);
     onChangeAmendments(nextList);
     recomputeCompatWarnings(propositionMeta, initialText, nextList);
+  };
+
+  const startEditAmendment = (am: AmendmentInput) => {
+    setEditingAmendId(am.id);
+    setEditingLabel(am.label);
+    setEditingText(am.rawText);
+  };
+
+  const cancelEditAmendment = () => {
+    setEditingAmendId(null);
+    setEditingLabel('');
+    setEditingText('');
+  };
+
+  const saveEditAmendment = (id: string) => {
+    const trimmedText = editingText.trim();
+    if (!trimmedText) return;
+    const nextList = amendments.map((am, idx) => {
+      if (am.id !== id) return am;
+      const textChanged = trimmedText !== am.rawText.trim();
+      return {
+        ...am,
+        label: editingLabel.trim() || `Emenda nº ${idx + 1}`,
+        rawText: trimmedText,
+        // Se uma emenda estruturada ETA teve o texto editado manualmente, passa a usar interpretação textual
+        structured: textChanged ? undefined : am.structured,
+      };
+    });
+    onChangeAmendments(nextList);
+    recomputeCompatWarnings(propositionMeta, initialText, nextList);
+    cancelEditAmendment();
   };
 
   return (
@@ -372,6 +414,15 @@ export const IntakeView: React.FC<Props> = ({
                       <button
                         type="button"
                         className="btn btn-sm"
+                        onClick={() => startEditAmendment(am)}
+                        disabled={editingAmendId === am.id}
+                        title="Editar identificação e texto da emenda"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
                         onClick={() => moveAmendment(idx, -1)}
                         disabled={idx === 0}
                         title="Mover para cima"
@@ -397,7 +448,62 @@ export const IntakeView: React.FC<Props> = ({
                       </button>
                     </div>
                   </div>
-                  <div className="amendment-preview">{am.rawText}</div>
+                  {editingAmendId === am.id ? (
+                    <div
+                      style={{
+                        marginTop: '0.5rem',
+                        background: '#ffffff',
+                        border: '1px solid var(--border)',
+                        borderRadius: 6,
+                        padding: '0.65rem',
+                      }}
+                    >
+                      <div className="field-group" style={{ marginBottom: '0.45rem' }}>
+                        <label htmlFor={`edit-amend-label-${am.id}`}>Identificação da Emenda</label>
+                        <input
+                          id={`edit-amend-label-${am.id}`}
+                          type="text"
+                          value={editingLabel}
+                          onChange={(e) => setEditingLabel(e.target.value)}
+                        />
+                      </div>
+                      <div className="field-group" style={{ marginBottom: '0.5rem' }}>
+                        <label htmlFor={`edit-amend-text-${am.id}`}>Texto Literal da Emenda</label>
+                        <textarea
+                          id={`edit-amend-text-${am.id}`}
+                          className="mono"
+                          rows={6}
+                          value={editingText}
+                          onChange={(e) => setEditingText(e.target.value)}
+                        />
+                      </div>
+                      {am.structured && (
+                        <div className="help-text" style={{ marginBottom: '0.5rem' }}>
+                          Ao alterar o texto de uma emenda importada do ETA/LexML, ela passará a ser
+                          interpretada a partir do texto editado.
+                        </div>
+                      )}
+                      <div className="row-gap">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => saveEditAmendment(am.id)}
+                          disabled={!editingText.trim()}
+                        >
+                          <Check size={13} /> Salvar alterações
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={cancelEditAmendment}
+                        >
+                          <X size={13} /> Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="amendment-preview">{am.rawText}</div>
+                  )}
                 </div>
               ))}
             </div>

@@ -371,7 +371,8 @@ export function runStructuralAudit(ast: LegislativeNode[]): AuditFinding[] {
       }
     }
 
-    // 3g. Art. 12, III, "d": Artigos alteradores em bloco entre aspas devem ter (NR) ao final
+    // 3g. Art. 12, III, "d": Artigos alteradores em bloco entre aspas devem ter (NR) ao final.
+    // Exceção (art. 12, III, "b"): artigos novos acrescidos com sufixo alfabético (ex.: Art. 10-A) não levam "(NR)".
     if (node.inAmendmentBlock && node.type === 'artigo') {
       const subtree = flattenAst([node]);
       const nrCount = subtree.reduce(
@@ -379,16 +380,18 @@ export function runStructuralAudit(ast: LegislativeNode[]): AuditFinding[] {
         0
       );
       if (nrCount === 0) {
-        findings.push({
-          ruleId: 'LC95-ART12-IIID-NR-AUSENTE',
-          layer: 'structural_lc95',
-          severity: 'warning',
-          lc95Reference: 'LC 95/1998, art. 12, III, "d"',
-          nodeId: node.id,
-          nodeLabel: node.label,
-          message: `Artigo em bloco alterador de lei vigente (${node.label}) sem a indicação "(NR)" ao final.`,
-          recommendation: 'Se houver alteração de redação ou acréscimo em artigo preexistente, encerre-o com "(NR)" uma única vez.',
-        });
+        if (!node.alphaSuffix) {
+          findings.push({
+            ruleId: 'LC95-ART12-IIID-NR-AUSENTE',
+            layer: 'structural_lc95',
+            severity: 'warning',
+            lc95Reference: 'LC 95/1998, art. 12, III, "d"',
+            nodeId: node.id,
+            nodeLabel: node.label,
+            message: `Artigo em bloco alterador de lei vigente (${node.label}) sem a indicação "(NR)" ao final.`,
+            recommendation: 'Se houver alteração de redação ou acréscimo em artigo preexistente, encerre-o com "(NR)" uma única vez.',
+          });
+        }
       } else if (nrCount > 1) {
         findings.push({
           ruleId: 'LC95-ART12-IIID-NR-DUPLICADO',

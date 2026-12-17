@@ -306,6 +306,34 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleUpdateAmendment = (
+    amendmentId: string,
+    updates: { label: string; rawText: string; clearStructured?: boolean }
+  ) => {
+    const applyUpdate = (list: AmendmentInput[]): AmendmentInput[] =>
+      list.map((am) =>
+        am.id === amendmentId
+          ? {
+              ...am,
+              label: updates.label,
+              rawText: updates.rawText,
+              structured: updates.clearStructured ? undefined : am.structured,
+            }
+          : am
+      );
+
+    setAmendments((prev) => applyUpdate(prev));
+    setSession((prev) =>
+      prev
+        ? {
+            ...prev,
+            updatedAt: new Date().toISOString(),
+            amendments: applyUpdate(prev.amendments),
+          }
+        : prev
+    );
+  };
+
   const handleApplyFinalRevision = (nextAst: LegislativeNode[], record: FinalRevisionRecord) => {
     if (!session) return;
     const basePostTurns =
@@ -664,6 +692,7 @@ export const App: React.FC = () => {
                 apiKey={apiKeyInMemory}
                 onCommitTurn={handleCommitTurn}
                 onRollbackToTurn={handleRollbackToTurn}
+                onUpdateAmendment={handleUpdateAmendment}
                 onFinishToReport={() => setStep('report')}
               />
             )}

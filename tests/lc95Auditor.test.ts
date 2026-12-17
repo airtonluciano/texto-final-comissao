@@ -207,4 +207,30 @@ Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
     expect(report.findings.some((f) => f.ruleId === 'LC95-ART11-IIE-SIGLA')).toBe(false);
     expect(report.findings.some((f) => f.ruleId === 'LC95-TEXTO-NAO-ARTICULADO')).toBe(false);
   });
+
+  it('não exige "(NR)" para artigos novos com sufixo alfabético em bloco alterador, mantendo a exigência para artigos preexistentes', async () => {
+    const bill = `PROJETO DE LEI Nº 100, DE 2026
+
+Altera a Lei nº 10.741, de 1º de outubro de 2003.
+
+O CONGRESSO NACIONAL decreta:
+
+Art. 1º A Lei nº 10.741, de 1º de outubro de 2003, passa a vigorar com as seguintes alterações:
+“Art. 10-A. É assegurado à pessoa idosa o direito à acessibilidade.”
+“Art. 21. ...........................................................
+§ 1º Nova redação sem indicação de NR.”
+
+Art. 2º Esta Lei entra em vigor na data de sua publicação.`;
+
+    const ast = parseLegislativeText(bill);
+    const report = await generateQualityReport({
+      initialText: bill,
+      finalAst: ast,
+      turns: [],
+    });
+
+    const nrMissing = report.findings.filter((f) => f.ruleId === 'LC95-ART12-IIID-NR-AUSENTE');
+    expect(nrMissing.some((f) => f.nodeLabel === 'Art. 10-A.')).toBe(false);
+    expect(nrMissing.some((f) => f.nodeLabel === 'Art. 21.')).toBe(true);
+  });
 });

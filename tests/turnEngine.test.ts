@@ -1175,4 +1175,169 @@ III – critério épsilon.” (NR)`;
     const targetNode = flattenAst(ast).find((n) => n.id === scopedInterp.operations[0].targetNodeId);
     expect(targetNode?.normalizedKey).toBe('art.2.alt.art.7.par.1.inc.II');
   });
+
+  it('desdobra alteração parcial em artigo de bloco alterador preservando caput pontilhado, incisos e parágrafos anteriores e transferindo (NR)', async () => {
+    const pl1159 = `PROJETO DE LEI Nº 1.159, DE 2026
+Altera as Leis nº 10.741, de 1º de outubro de 2003 (Estatuto da Pessoa Idosa), e nº 8.078, de 11 de setembro de 1990 (Código de Defesa do Consumidor), para garantir o atendimento presencial e o suporte humano.
+O CONGRESSO NACIONAL decreta:
+Art. 1º Esta Lei altera as Leis nº 10.741, de 1º de outubro de 2003, e nº 8.078, de 11 de setembro de 1990.
+Art. 2º A Lei nº 10.741, de 1º de outubro de 2003, passa a vigorar com as seguintes alterações:
+“Art. 10-A. É assegurado à pessoa idosa o direito à acessibilidade nos sistemas de comunicação e sinalização em espaços abertos ao público.”
+“Art. 10-B. É assegurado à pessoa idosa o direito de solicitar atendimento presencial e suporte humano para a fruição de serviços essenciais, nos termos do § 2º do art. 6º da Lei nº 8.078, de 11 de setembro de 1990, vedada a extinção desse canal de atendimento ou sua substituição exclusiva por meios digitais ou automatizados.
+Parágrafo único. As instituições responsáveis pelos serviços essenciais deverão manter profissional capacitado.”
+Art. 5º A Lei nº 8.078, de 11 de setembro de 1990, passa a vigorar com as seguintes alterações:
+“Art. 6º .............................................................
+XIV – a disponibilização, mediante solicitação, de atendimento presencial e suporte humano na fruição de serviços essenciais.
+§ 1º ....................................................................
+§ 2º Consideram-se essenciais, para os fins do inciso XIV deste artigo, os serviços bancários e os serviços inerentes à sua consecução, os de saúde, os de previdência social e os de fornecimento de água e de energia elétrica, entre outros que venham a ser definidos em regulamento.” (NR)
+Art. 6º Esta Lei entra em vigor após decorridos cento e oitenta dias de sua publicação.`;
+
+    const ast0 = parseLegislativeText(pl1159);
+
+    // Emenda 1: altera § 2º e acrescenta § 3º no art. 6º da Lei 8.078/1990 (na forma do art. 5º), com pontilhados preservando caput, XIV e § 1º
+    const emenda1 = {
+      id: 'subemenda-1',
+      label: 'Subemenda nº 1',
+      rawText: `Dê-se ao art. 6º da Lei nº 8.078, de 11 de setembro de 1990, na forma do art. 5º do projeto, a seguinte redação:
+“Art. 6º ..............................................................
+..........................................................................
+§ 2º Consideram-se essenciais, para os fins do inciso XIV deste artigo, os serviços financeiros prestados diretamente ao consumidor por instituições autorizadas a funcionar pelo Banco Central do Brasil, os de saúde, os de previdência social e os de fornecimento de água e de energia elétrica, entre outros que venham a ser definidos em regulamento.
+§ 3º O fornecedor que preste serviço essencial exclusivamente por meios digitais poderá cumprir o disposto no inciso XIV deste artigo mediante atendimento humano remoto, gratuito e apto a resolver as demandas do consumidor, desde que o consumidor disponha de alternativa de atendimento presencial para o mesmo serviço junto a outros fornecedores, conforme critérios e condições estabelecidos em regulamento.” (NR)`,
+    };
+
+    const interp1 = interpretAmendmentDeterministic(emenda1.rawText, ast0);
+    expect(interp1.requiresManualReview).toBe(false);
+    expect(interp1.operations).toHaveLength(2);
+    expect(interp1.operations[0].type).toBe('replace_node');
+    expect(interp1.operations[1].type).toBe('insert_after');
+
+    const turn1 = await executeTurn({
+      turnNumber: 1,
+      amendment: emenda1,
+      currentAst: ast0,
+      operations: interp1.operations,
+      interpreterMode: 'deterministic',
+    });
+    expect(turn1.ok).toBe(true);
+
+    const textAfter1 = serializeAst(turn1.snapshot!.astAfter);
+    expect(textAfter1).toContain('“Art. 6º .............................................................');
+    expect(textAfter1).toContain(
+      'XIV – a disponibilização, mediante solicitação, de atendimento presencial e suporte humano na fruição de serviços essenciais.'
+    );
+    expect(textAfter1).toContain('§ 1º ....................................................................');
+    expect(textAfter1).toContain(
+      '§ 2º Consideram-se essenciais, para os fins do inciso XIV deste artigo, os serviços financeiros prestados diretamente ao consumidor por instituições autorizadas a funcionar pelo Banco Central do Brasil'
+    );
+    expect(textAfter1).toContain(
+      '§ 3º O fornecedor que preste serviço essencial exclusivamente por meios digitais poderá cumprir o disposto no inciso XIV deste artigo mediante atendimento humano remoto, gratuito e apto a resolver as demandas do consumidor, desde que o consumidor disponha de alternativa de atendimento presencial para o mesmo serviço junto a outros fornecedores, conforme critérios e condições estabelecidos em regulamento.” (NR)'
+    );
+    expect(textAfter1).not.toContain('Art. 6º § 2º');
+    expect(textAfter1).not.toContain('regulamento.” (NR)\n§ 3º');
+
+    // Emenda 2: altera somente o caput do art. 10-B (na forma do art. 2º), preservando o Parágrafo único intacto
+    const emenda2 = {
+      id: 'subemenda-2',
+      label: 'Subemenda nº 2',
+      rawText: `Dê-se ao caput do art. 10-B da Lei nº 10.741, de 1º de outubro de 2003, na forma do art. 2º do projeto, a seguinte redação:
+“Art. 10-B. É assegurado à pessoa idosa o direito de solicitar atendimento presencial e suporte humano para a fruição de serviços essenciais, nos termos dos §§ 2º e 3º do art. 6º da Lei nº 8.078, de 11 de setembro de 1990, vedada a extinção desse canal de atendimento ou sua substituição exclusiva por meios digitais ou automatizados, ressalvado o disposto no § 3º do art. 6º da referida Lei.
+................................................................................” (NR)`,
+    };
+
+    const interp2 = interpretAmendmentDeterministic(emenda2.rawText, turn1.snapshot!.astAfter);
+    expect(interp2.requiresManualReview).toBe(false);
+    expect(interp2.operations).toHaveLength(1);
+    expect(interp2.operations[0].type).toBe('replace_node');
+
+    const turn2 = await executeTurn({
+      turnNumber: 2,
+      amendment: emenda2,
+      currentAst: turn1.snapshot!.astAfter,
+      operations: interp2.operations,
+      interpreterMode: 'deterministic',
+    });
+    expect(turn2.ok).toBe(true);
+
+    const textAfter2 = serializeAst(turn2.snapshot!.astAfter);
+    expect(textAfter2).toContain('ressalvado o disposto no § 3º do art. 6º da referida Lei.');
+    expect(textAfter2).toContain(
+      'Parágrafo único. As instituições responsáveis pelos serviços essenciais deverão manter profissional capacitado.”'
+    );
+
+    const report = await generateQualityReport({
+      initialText: pl1159,
+      finalAst: turn2.snapshot!.astAfter,
+      turns: [turn1.snapshot!, turn2.snapshot!],
+    });
+    expect(report.certificate.passed).toBe(true);
+    expect(report.certificate.externalWordsCount).toBe(0);
+    expect(
+      report.findings.some(
+        (f) => f.ruleId === 'LC95-ART12-IIID-NR-AUSENTE' && /Art\. 10-[AB]/.test(f.nodeLabel ?? '')
+      )
+    ).toBe(false);
+  });
+
+  it('bloqueia substituição estruturalmente incompatível (ex.: substituir Art. 6º por texto iniciado em § 2º)', async () => {
+    const ast = parseLegislativeText(`PROJETO DE LEI Nº 10, DE 2026
+Ementa teste.
+O CONGRESSO NACIONAL decreta:
+Art. 1º Texto original do artigo.
+Art. 2º Esta Lei entra em vigor na data de sua publicação.`);
+    const art1 = flattenAst(ast).find((n) => n.normalizedKey === 'art.1')!;
+    const badExec = await executeTurn({
+      turnNumber: 1,
+      amendment: {
+        id: 'em-incompat',
+        label: 'Emenda incompatível',
+        rawText: '§ 2º Texto de parágrafo aplicado por engano no artigo.',
+      },
+      currentAst: ast,
+      operations: [
+        {
+          id: 'op-bad',
+          type: 'replace_node',
+          targetNodeId: art1.id,
+          newText: '§ 2º Texto de parágrafo aplicado por engano no artigo.',
+          proposedBy: 'manual',
+        },
+      ],
+      interpreterMode: 'manual',
+    });
+    expect(badExec.ok).toBe(false);
+    expect(badExec.error).toContain('Incompatibilidade estrutural');
+
+    // Também bloqueia múltiplos dispositivos irmãos colados em um único replace_node (ex.: LLM enviando § 2º e § 3º juntos no replace_node do § 2º)
+    const astWithPars = parseLegislativeText(`PROJETO DE LEI Nº 10, DE 2026
+Ementa teste.
+O CONGRESSO NACIONAL decreta:
+Art. 1º Texto do artigo.
+§ 1º Primeiro parágrafo.
+§ 2º Segundo parágrafo original.
+Art. 2º Esta Lei entra em vigor na data de sua publicação.`);
+    const par2 = flattenAst(astWithPars).find((n) => n.normalizedKey === 'art.1.par.2')!;
+    const mergedSiblingsText =
+      '§ 2º Segundo parágrafo alterado. § 3º Terceiro parágrafo colado por engano.';
+    const mergedExec = await executeTurn({
+      turnNumber: 1,
+      amendment: {
+        id: 'em-merged-siblings',
+        label: 'Emenda LLM irmãos colados',
+        rawText: mergedSiblingsText,
+      },
+      currentAst: astWithPars,
+      operations: [
+        {
+          id: 'op-merged-siblings',
+          type: 'replace_node',
+          targetNodeId: par2.id,
+          newText: mergedSiblingsText,
+          proposedBy: 'llm_byok',
+        },
+      ],
+      interpreterMode: 'llm_byok',
+    });
+    expect(mergedExec.ok).toBe(false);
+    expect(mergedExec.error).toContain('Múltiplos dispositivos detectados');
+  });
 });

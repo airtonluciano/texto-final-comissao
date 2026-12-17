@@ -193,6 +193,44 @@ export async function executeTurn(params: {
         }
         // Quando parsed[0].children.length === 0, target.children permanece intacto (preserva parágrafos/incisos existentes)
       } else {
+        // Guarda estrutural: nunca concatenar rótulo do alvo (ex.: "Art. 6º") na frente de texto
+        // que já inicia com rótulo de outro tipo de dispositivo (ex.: "§ 2º", "XIV –", "a)").
+        const STRUCTURAL_TYPES = new Set<LegislativeNode['type']>([
+          'artigo',
+          'paragrafo',
+          'inciso',
+          'alinea',
+          'item',
+        ]);
+        if (
+          STRUCTURAL_TYPES.has(target.type) &&
+          parsed.length > 0 &&
+          STRUCTURAL_TYPES.has(parsed[0].type) &&
+          parsed[0].type !== target.type
+        ) {
+          return {
+            ok: false,
+            error: `Incompatibilidade estrutural: a operação tenta substituir "${target.label || target.type}" (${target.type}) por texto iniciado em "${parsed[0].label || parsed[0].type}" (${parsed[0].type}). Direcione a operação diretamente ao subdispositivo correspondente.`,
+          };
+        }
+
+        // Guarda estrutural: nunca engolir dispositivos irmãos dentro de um único replace_node
+        // (ex.: LLM enviando § 2º e § 3º juntos no replace_node do § 2º).
+        if (
+          STRUCTURAL_TYPES.has(target.type) &&
+          parsed.length > 1 &&
+          parsed.some((n, idx) => idx > 0 && STRUCTURAL_TYPES.has(n.type))
+        ) {
+          const labels = parsed
+            .filter((n) => STRUCTURAL_TYPES.has(n.type))
+            .map((n) => n.label || n.type)
+            .join(', ');
+          return {
+            ok: false,
+            error: `Múltiplos dispositivos detectados em uma única operação "Nova redação" sobre "${target.label || target.type}" (${labels}). Separe em uma operação "Nova redação" para o dispositivo existente e "Inserir após" para cada dispositivo novo.`,
+          };
+        }
+
         // Caso o texto venha sem o rótulo do dispositivo (ex.: ementa, ou conteúdo direto do caput)
         let appliedWithChildren = false;
         if (
